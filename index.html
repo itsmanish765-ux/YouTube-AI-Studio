@@ -3,321 +3,65 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>YouTube AI Studio</title>
+<title>YouTube AI Studio PRO</title>
 
 <style>
 *{box-sizing:border-box}
 body{
  margin:0;
  font-family:Arial,sans-serif;
- background:#0b1020;
+ background:#080d1b;
  color:white;
 }
 header{
- padding:22px;
- background:#151d32;
- border-bottom:1px solid #293653;
+ background:#111a30;
+ padding:20px;
+ text-align:center;
+ border-bottom:1px solid #263653;
 }
-header h1{margin:0;color:#65a5ff}
-header p{color:#aab6cc}
-.container{padding:18px;max-width:1000px;margin:auto}
+header h1{color:#36d9ff;margin:0}
+header p{color:#aab8d2}
+.container{padding:18px;max-width:1100px;margin:auto}
 .hero{
- background:linear-gradient(135deg,#263e83,#702fc0);
+ background:linear-gradient(120deg,#172b54,#40216b);
  padding:25px;
  border-radius:18px;
- margin-bottom:22px;
+ margin-bottom:20px;
 }
 .hero h2{font-size:26px}
 .grid{
  display:grid;
- grid-template-columns:repeat(auto-fit,minmax(140px,1fr));
- gap:14px;
+ grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+ gap:15px;
 }
 .card{
- background:#18233a;
+ background:#131e35;
  padding:20px;
  border-radius:15px;
- border:1px solid #293653;
+ border:1px solid #263653;
 }
-.card h3{margin-top:8px}
+.card h3{color:#42dfff}
 button{
- background:#3478f6;
- color:white;
+ background:#00bde8;
+ color:#06111f;
  border:0;
- padding:12px 17px;
+ padding:12px 18px;
  border-radius:9px;
- font-size:15px;
+ font-weight:bold;
  cursor:pointer;
- margin-top:8px;
+ margin-top:10px;
 }
-button:hover{background:#205bd0}
+button:hover{background:#65e7ff}
 input,textarea,select{
  width:100%;
  padding:13px;
- margin:9px 0;
- border-radius:9px;
- border:1px solid #344461;
- background:#101a2d;
+ margin-top:10px;
+ border-radius:8px;
+ border:1px solid #344866;
+ background:#091326;
  color:white;
- font-size:15px;
 }
-textarea{min-height:120px}
-.tool{
- background:#18233a;
- padding:20px;
- border-radius:15px;
- margin-top:20px;
-}
+textarea{min-height:110px;resize:vertical}
 .output{
- background:#101a2d;
- padding:15px;
- border-radius:10px;
- white-space:pre-wrap;
- overflow-wrap:anywhere;
- margin-top:12px;
-}
-footer{text-align:center;padding:25px;color:#9ba9c0}
-</style>
-</head>
-
-<body>
-
-<header>
-<h1>🚀 YouTube AI Studio</h1>
-<p>Your Complete AI Content Creation Platform</p>
-</header>
-
-<div class="container">
-
-<div class="hero">
-<h2>Welcome to Your AI Studio</h2>
-<p>Create better videos, stories and YouTube content.</p>
-<button onclick="showTool('script')">Start Creating</button>
-</div>
-
-<h2>🎬 AI Creator Tools</h2>
-
-<div class="grid">
-<div class="card">
-<h3>✍️ Script Generator</h3>
-<p>Create video scripts.</p>
-<button onclick="showTool('script')">Open Tool</button>
-</div>
-
-<div class="card">
-<h3>🎥 Video Prompts</h3>
-<p>Create cinematic prompts.</p>
-<button onclick="showTool('video')">Open Tool</button>
-</div>
-
-<div class="card">
-<h3>🔍 YouTube SEO</h3>
-<p>Titles and descriptions.</p>
-<button onclick="showTool('seo')">Open Tool</button>
-</div>
-
-<div class="card">
-<h3>🎙️ Voice Studio</h3>
-<p>Prepare voice-over scripts.</p>
-<button onclick="showTool('voice')">Open Tool</button>
-</div>
-
-<div class="card">
-<h3>🖼️ Thumbnail Studio</h3>
-<p>Plan your thumbnails.</p>
-<button onclick="showTool('thumbnail')">Open Tool</button>
-</div>
-
-<div class="card">
-<h3>📊 Channel Planner</h3>
-<p>Plan your next videos.</p>
-<button onclick="showTool('planner')">Open Tool</button>
-</div>
-</div>
-
-<div id="workspace" class="tool">
-<h2>✨ Creator Workspace</h2>
-<p>Select any tool above to get started.</p>
-</div>
-
-</div>
-
-<footer>
-YouTube AI Studio © 2026 | Created for Creators
-</footer>
-
-<script>
-function showTool(type){
-let box=document.getElementById("workspace");
-let content="";
-
-if(type==="script"){
-content=`
-<h2>✍️ Script Generator</h2>
-<input id="topic" placeholder="Enter your video topic">
-<select id="style">
-<option>Motivational</option>
-<option>Emotional Story</option>
-<option>Entertainment</option>
-<option>Village Life</option>
-</select>
-<button onclick="generate('script')">Generate Script</button>
-<div id="result" class="output"></div>`;
-}
-
-if(type==="video"){
-content=`
-<h2>🎥 Video Prompt Generator</h2>
-<input id="topic" placeholder="Enter video scene">
-<select id="style">
-<option>Cinematic Realistic</option>
-<option>Emotional</option>
-<option>Documentary</option>
-<option>Travel Film</option>
-</select>
-<button onclick="generate('video')">Generate Prompt</button>
-<div id="result" class="output"></div>`;
-}
-
-if(type==="seo"){
-content=`
-<h2>🔍 YouTube SEO Studio</h2>
-<input id="topic" placeholder="Enter video topic">
-<button onclick="generate('seo')">Generate SEO</button>
-<div id="result" class="output"></div>`;
-}
-
-if(type==="voice"){
-content=`
-<h2>🎙️ Voice Studio</h2>
-<textarea id="topic" placeholder="Write your voice-over script"></textarea>
-<button onclick="generate('voice')">Prepare Voice Script</button>
-<div id="result" class="output"></div>`;
-}
-
-if(type==="thumbnail"){
-content=`
-<h2>🖼️ Thumbnail Planner</h2>
-<input id="topic" placeholder="Enter thumbnail topic">
-<button onclick="generate('thumbnail')">Create Thumbnail Idea</button>
-<div id="result" class="output"></div>`;
-}
-
-if(type==="planner"){
-content=`
-<h2>📊 Channel Planner</h2>
-<textarea id="topic" placeholder="Write your next video ideas"></textarea>
-<button onclick="generate('planner')">Create Plan</button>
-<div id="result" class="output"></div>`;
-}
-
-box.innerHTML=content;
-box.scrollIntoView({behavior:"smooth"});
-}
-
-function generate(type){
-let topic=document.getElementById("topic").value.trim();
-let style=document.getElementById("style");
-let selected=style?style.value:"";
-let result="";
-
-if(!topic){
-alert("Please enter your topic first!");
-return;
-}
-
-if(type==="script"){
-result=`VIDEO SCRIPT
-
-Topic: ${topic}
-Style: ${selected}
-
-HOOK:
-Have you ever wondered about ${topic}?
-
-INTRODUCTION:
-Welcome to our channel. Today we are exploring ${topic}.
-
-MAIN STORY:
-Start with an interesting introduction.
-Explain the main idea with engaging examples.
-Build curiosity and keep the audience interested.
-
-ENDING:
-Thanks for watching. Subscribe for more original content.`;
-}
-
-if(type==="video"){
-result=`CINEMATIC VIDEO PROMPT
-
-Scene: ${topic}
-Style: ${selected}
-Quality: 4K
-Format: Vertical 9:16
-Camera: Smooth cinematic movement
-Lighting: Professional natural lighting
-Audio: Suitable background music
-Details: Realistic environment, smooth transitions and consistent characters.`;
-}
-
-if(type==="seo"){
-let tags=topic.toLowerCase().replace(/[^a-z0-9 ]/g,"").split(/\s+/).filter(Boolean);
-result=`TITLE:
-${topic} | Amazing Story You Must Watch!
-
-DESCRIPTION:
-Discover ${topic} in this original video.
-Watch until the end and subscribe for more content.
-
-HASHTAGS:
-${tags.map(x=>"#"+x).join(" ")} #youtube #shorts`;
-}
-
-if(type==="voice"){
-result=`VOICE OVER SCRIPT
-
-${topic}
-
-Voice Direction:
-Clear pronunciation.
-Natural speaking pace.
-Expressive narration.
-Professional audio quality.
-
-Note: This tool prepares text; it does not generate audio yet.`;
-}
-
-if(type==="thumbnail"){
-result=`THUMBNAIL CONCEPT
-
-Topic: ${topic}
-Format: 16:9
-Main Subject: Large central subject
-Background: Cinematic environment
-Text: Short and bold headline
-Lighting: High contrast
-Style: Professional YouTube thumbnail
-
-Note: This creates a design idea, not an image file.`;
-}
-
-if(type==="planner"){
-result=`CONTENT PLAN
-
-Main Topic: ${topic}
-
-1. Prepare an original video idea.
-2. Write an engaging script.
-3. Prepare visuals.
-4. Edit and review the video.
-5. Create a thumbnail.
-6. Write title and description.
-7. Publish and review analytics.`;
-}
-
-document.getElementById("result").innerText=result;
-}
-
-</script>
-</body>
-</html>
+ background:#071020;
+ border:1px
