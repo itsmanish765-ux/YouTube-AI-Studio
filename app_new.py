@@ -4,6 +4,14 @@ import random
 
 app = Flask(__name__)
 
+VOICE_PROFILE = {
+    "voice": "Male",
+    "accent": "American English",
+    "tone": "Deep, Warm and Emotional",
+    "speed": "Natural, Slightly Slow",
+    "style": "Cinematic Storytelling"
+}
+
 HTML = """
 <!DOCTYPE html>
 <html>
@@ -15,12 +23,13 @@ HTML = """
 body{margin:0;background:#101827;color:white;font-family:Arial;padding:12px}
 .card{max-width:750px;margin:15px auto;background:#1e293b;padding:20px;border-radius:16px}
 h1{text-align:center;color:#38bdf8}
-p{text-align:center;color:#cbd5e1}
+p{color:#cbd5e1;line-height:1.6}
 label{display:block;margin-top:15px;font-weight:bold}
 input,select,button{width:100%;padding:13px;margin-top:8px;border:0;border-radius:8px;font-size:16px}
 input,select{background:#f8fafc;color:#111827}
-button{background:#2563eb;color:white;font-weight:bold;cursor:pointer}
+button{background:#2563eb;color:white;font-weight:bold}
 .copy{background:#059669}
+.voice{background:#172554;border:1px solid #2563eb;padding:14px;border-radius:10px;margin-top:15px;line-height:1.8}
 #result{white-space:pre-wrap;line-height:1.7;margin-top:20px;overflow-wrap:anywhere}
 .small{font-size:12px;color:#94a3b8;text-align:center}
 </style>
@@ -28,7 +37,7 @@ button{background:#2563eb;color:white;font-weight:bold;cursor:pointer}
 <body>
 <div class="card">
 <h1>🎬 YouTube AI Studio</h1>
-<p>Global Video Creator - Free Demo</p>
+<p style="text-align:center">Global Video Creator</p>
 
 <label>Video Topic</label>
 <input id="topic" maxlength="300" placeholder="Enter your video topic">
@@ -66,16 +75,25 @@ button{background:#2563eb;color:white;font-weight:bold;cursor:pointer}
 <option>Suspense</option>
 </select>
 
-<button onclick="generate()">✨ Generate New Video Plan</button>
+<div class="voice">
+<b>🎙️ DEFAULT AI VOICE PROFILE</b><br>
+Voice: Male<br>
+Accent: American English<br>
+Tone: Deep, Warm & Emotional<br>
+Speed: Natural, Slightly Slow<br>
+Style: Cinematic Storytelling
+</div>
+
+<button onclick="generate()">✨ Generate Video Plan</button>
 <button class="copy" onclick="copyPlan()">📋 Copy Video Plan</button>
 
 <div id="result">Your video plan will appear here.</div>
-<p class="small">Free template-based demo. No paid AI API is connected.</p>
+<p class="small">Voice profile and script preparation demo. Real audio generation is not connected yet.</p>
 </div>
 
 <script>
 async function generate(){
-let topic=document.getElementById("topic").value.trim();
+let topic=document.getElementById("topic").value.trim().replace(/^[:\\s]+/,"");
 let result=document.getElementById("result");
 
 if(!topic){
@@ -83,7 +101,7 @@ result.innerText="Please enter a video topic.";
 return;
 }
 
-result.innerText="Creating a new video plan...";
+result.innerText="Creating your video plan and voice-over scripts...";
 
 try{
 let response=await fetch("/generate",{
@@ -97,10 +115,8 @@ audience:document.getElementById("audience").value,
 style:document.getElementById("style").value
 })
 });
-
 let data=await response.json();
 result.innerText=data.result || data.error || "Something went wrong.";
-
 }catch(e){
 result.innerText="Connection error. Please try again.";
 }
@@ -115,9 +131,9 @@ return;
 if(navigator.clipboard && window.isSecureContext){
 navigator.clipboard.writeText(text)
 .then(()=>alert("Video plan copied!"))
-.catch(()=>alert("Please select and copy the text manually."));
+.catch(()=>alert("Please copy the text manually."));
 }else{
-alert("Please select and copy the text manually.");
+alert("Please copy the text manually.");
 }
 }
 </script>
@@ -127,102 +143,71 @@ alert("Please select and copy the text manually.");
 
 STORIES = {
 "Village Life": [
-[
-("Sunrise", "Golden sunrise over green Indian fields."),
-("Village Streets", "Peaceful village lanes with traditional homes."),
-("Farmers", "Farmers working together in the fields."),
-("Daily Life", "Children, cattle and families enjoying village life."),
-("Nature", "Beautiful trees, birds and peaceful countryside."),
-("Sunset", "A stunning orange sunset over the village.")
-],
-[
-("Morning", "Soft morning light falling on a rural landscape."),
-("The Fields", "Wide green farms stretching to the horizon."),
-("Hard Work", "A farmer carefully working on his land."),
-("Community", "Neighbours sharing a warm village moment."),
-("Peaceful Nature", "Birds flying above trees and open fields."),
-("Evening", "A beautiful cinematic village evening.")
-]
+("Morning", "Golden sunlight spreads across peaceful Indian village fields."),
+("Green Fields", "Beautiful green farms stretch toward the horizon."),
+("Farmers", "A hardworking farmer cares for his land."),
+("Village Life", "Neighbours share a warm and welcoming moment."),
+("Nature", "Birds fly above trees and peaceful countryside."),
+("Sunset", "A golden sunset brings a beautiful day to an end.")
 ],
 "Mystery & Stories": [
-[
-("The Mystery", "Introduce a mysterious place and an unanswered question."),
-("First Clue", "Reveal an unusual clue connected to the story."),
-("Investigation", "Follow the characters as they explore the mystery."),
-("Unexpected Discovery", "Show a surprising new piece of information."),
-("The Truth", "Connect the clues and reveal the explanation."),
-("The Ending", "Finish with a memorable conclusion.")
-],
-[
-("Opening Question", "Present a strange event that needs an explanation."),
-("The Location", "Show the setting with suspenseful atmosphere."),
-("A New Clue", "Introduce a detail that changes the investigation."),
-("The Search", "Show the journey toward understanding the event."),
-("The Reveal", "Explain the surprising connection."),
-("Final Thought", "End with a question for the audience.")
-]
+("The Mystery", "A mysterious place introduces an unanswered question."),
+("First Clue", "An unusual clue appears."),
+("Discovery", "A new discovery changes the story."),
+("The Journey", "The story moves toward an explanation."),
+("The Truth", "The mystery becomes clearer."),
+("The Ending", "A memorable conclusion.")
 ],
 "History": [
-[
-("Historical Opening", "Show the world during the historical period."),
-("The Background", "Introduce the people and place."),
-("Daily Life", "Show how ordinary people lived."),
-("Turning Point", "Present an important historical change."),
-("The Legacy", "Show how the event influenced later generations."),
-("Conclusion", "Summarise why this history matters today.")
-]
+("The Beginning", "A historical place is introduced."),
+("The Background", "People and traditions of the past."),
+("Daily Life", "Everyday life in another time."),
+("Turning Point", "An important historical moment."),
+("The Legacy", "A lasting influence on the world."),
+("Conclusion", "Why this history still matters.")
 ],
 "Science & Space": [
-[
-("Big Question", "Open with a fascinating scientific question."),
-("The Discovery", "Introduce the discovery or scientific idea."),
-("How It Works", "Explain the basic science with clear visuals."),
-("Amazing Detail", "Show an interesting example or observation."),
-("Why It Matters", "Explain its importance in everyday life."),
-("Final Answer", "Summarise the discovery and leave a thought.")
-]
+("Big Question", "A fascinating scientific question."),
+("Discovery", "An important scientific discovery."),
+("How It Works", "A clear visual explanation."),
+("Amazing Detail", "An interesting scientific example."),
+("Importance", "Why this discovery matters."),
+("Final Thought", "A memorable scientific conclusion.")
 ],
 "Motivation": [
-[
-("The Challenge", "Introduce a relatable challenge."),
-("The First Step", "Show someone beginning a positive journey."),
-("Consistency", "Show practice, patience and steady progress."),
-("The Obstacle", "Present a difficulty and a thoughtful response."),
-("The Progress", "Show the results of continued effort."),
-("The Message", "End with an encouraging message.")
-]
+("The Challenge", "A person faces a new challenge."),
+("First Step", "A positive journey begins."),
+("Consistency", "Small steps create progress."),
+("The Obstacle", "A challenge tests determination."),
+("Progress", "Hard work brings improvement."),
+("The Message", "An encouraging final message.")
 ],
 "Facts & Knowledge": [
-[
-("Surprising Question", "Open with an interesting question."),
-("Fact One", "Present the first useful fact."),
-("Fact Two", "Explain another surprising detail."),
-("Real Example", "Show a clear real-world example."),
-("What It Means", "Explain why the information matters."),
-("Quick Summary", "Review the key facts.")
-]
+("Question", "An interesting question opens the story."),
+("Fact One", "The first useful fact."),
+("Fact Two", "Another surprising detail."),
+("Example", "A real-world example."),
+("Meaning", "Why the information matters."),
+("Summary", "A quick and memorable summary.")
 ]
 }
 
-HOOKS = [
-"Have you ever wondered about this? Today, we explore {topic}.",
-"Welcome to an unforgettable journey into {topic}.",
-"Get ready to discover something fascinating about {topic}.",
-"Stay with us as we uncover the story of {topic}."
+VILLAGE_VOICE = [
+"Good morning, and welcome to a peaceful day in rural India.",
+"Across the green fields, nature creates a beautiful picture of village life.",
+"Every farmer's hard work helps bring food from the land to our tables.",
+"In a village, simple moments and friendly neighbours make life special.",
+"Listen to the birds and enjoy the calm beauty of the countryside.",
+"As the sun sets, another beautiful day in the village comes to an end."
 ]
 
-MUSIC = [
-"Use gentle cinematic instrumental music with natural ambient sounds.",
-"Use emotional orchestral music that gradually builds toward the ending.",
-"Use calm atmospheric music with subtle background effects.",
-"Use inspiring instrumental music with a smooth cinematic finish."
-]
-
-CAMERAS = [
-"Slow drone movement, smooth camera transitions and natural lighting.",
-"Wide establishing shot followed by detailed close-up shots.",
-"Slow motion, gentle camera movement and cinematic depth.",
-"Smooth tracking shots with realistic environmental details."
+OTHER_VOICE = [
+"Every great story begins with a moment worth discovering.",
+"Look closer and notice the details that make this journey special.",
+"Behind every scene, there is a story waiting to be understood.",
+"This moment brings a new perspective to our journey.",
+"Take a moment to appreciate what we have discovered.",
+"And now, let us remember the most meaningful part of this story."
 ]
 
 @app.route("/")
@@ -232,11 +217,10 @@ def home():
 @app.route("/generate", methods=["POST"])
 def generate():
     data = request.get_json(silent=True) or {}
-
-    topic = str(data.get("topic", "")).strip()[:300]
+    topic = str(data.get("topic", "")).strip().lstrip(": ")[:300]
     mode = data.get("mode", "Shorts (30-60 seconds)")
     category = data.get("category", "Village Life")
-    audience = data.get("audience", "Worldwide English")
+    audience = data.get("audience", "USA")
     style = data.get("style", "Cinematic Storytelling")
 
     if not topic:
@@ -245,125 +229,76 @@ def generate():
     if category not in STORIES:
         category = "Village Life"
 
-    scenes = random.choice(STORIES[category])
-    hook = random.choice(HOOKS).format(topic=topic)
-    music = random.choice(MUSIC)
-    camera = random.choice(CAMERAS)
+    scenes = STORIES[category]
+    voices = VILLAGE_VOICE if category == "Village Life" else OTHER_VOICE
+    ratio = "9:16 vertical" if mode.startswith("Shorts") else "16:9 widescreen"
 
-    is_short = mode.startswith("Shorts")
-    ratio = "9:16 vertical" if is_short else "16:9 widescreen"
-
-    lines = []
-    lines.append("YOUTUBE AI STUDIO - VIDEO PLAN")
-    lines.append("=" * 38)
-    lines.append("")
-    lines.append("VIDEO TOPIC: " + topic)
-    lines.append("VIDEO TYPE: " + mode)
-    lines.append("CATEGORY: " + category)
-    lines.append("AUDIENCE: " + audience)
-    lines.append("STYLE: " + style)
-    lines.append("VIDEO FORMAT: " + ratio)
-    lines.append("")
-
-    lines.append("1. YOUTUBE TITLE")
-    title_options = [
+    lines = [
+        "YOUTUBE AI STUDIO - VIDEO PLAN",
+        "=" * 38,
+        "",
+        "VIDEO TOPIC: " + topic,
+        "VIDEO TYPE: " + mode,
+        "CATEGORY: " + category,
+        "AUDIENCE: " + audience,
+        "STYLE: " + style,
+        "VIDEO FORMAT: " + ratio,
+        "",
+        "VOICE PROFILE",
+        "Voice: " + VOICE_PROFILE["voice"],
+        "Accent: " + VOICE_PROFILE["accent"],
+        "Tone: " + VOICE_PROFILE["tone"],
+        "Speed: " + VOICE_PROFILE["speed"],
+        "Style: " + VOICE_PROFILE["style"],
+        "",
+        "1. YOUTUBE TITLE",
         topic + " | An Unforgettable Journey",
-        "Discover " + topic + " | Cinematic Story",
-        topic + " - A Beautiful Story to Remember"
+        "",
+        "2. OPENING HOOK",
+        "Discover the beauty and story of " + topic + ".",
+        "",
+        "3. SIX CINEMATIC SCENES",
+        ""
     ]
-    lines.append(random.choice(title_options))
-    lines.append("")
 
-    lines.append("2. OPENING HOOK")
-    lines.append(hook)
-    lines.append("")
-
-    lines.append("3. SIX CINEMATIC SCENES")
-    lines.append("")
-
-    for index, (name, visual) in enumerate(scenes):
-        lines.append("SCENE " + str(index + 1) + ": " + name.upper())
-        lines.append("Visual: " + visual)
-
-        if is_short:
-            voice = [
-                "Every great journey begins with a single moment.",
-                "Look closely and discover the details around us.",
-                "Behind every scene, there is a story worth sharing.",
-                "This moment reminds us what really matters.",
-                "The beauty of this journey is all around us.",
-                "And this is a moment we will always remember."
-            ][index]
-        else:
-            voice = [
-                "Let us begin by exploring " + topic + ". Every detail introduces another part of this journey.",
-                "As we move forward, notice the surroundings and the little details that make this story special.",
-                "Here we discover more about the people, events and experiences connected with this topic.",
-                "Every journey has an important moment. This is where the story takes a new direction.",
-                "Take a moment to understand the meaning and importance of everything we have explored.",
-                "As our journey comes to an end, remember the most meaningful moments from this story."
-            ][index]
-
-        lines.append("English Voice-over: " + voice)
-        lines.append(
+    for i, (name, visual) in enumerate(scenes):
+        lines.extend([
+            "SCENE " + str(i+1) + ": " + name.upper(),
+            "Visual: " + visual,
+            "English Voice-over: " + voices[i],
             "AI Video Prompt: 4K realistic " + style +
             " visuals, " + ratio + ", " + visual +
-            " " + camera + " No text, no watermark."
-        )
-        lines.append("")
+            " Smooth cinematic camera movement, natural lighting, no text, no watermark.",
+            ""
+        ])
 
-    lines.append("4. BACKGROUND MUSIC")
-    lines.append(music)
-    lines.append("")
+    lines.extend([
+        "4. BACKGROUND MUSIC",
+        "Use inspiring cinematic instrumental music with a smooth finish.",
+        "",
+        "5. THUMBNAIL IDEA",
+        "Create an eye-catching cinematic thumbnail showing: " + topic,
+        "",
+        "6. YOUTUBE DESCRIPTION",
+        "Explore " + topic + " through cinematic storytelling. " +
+        "Made for " + audience + " viewers.",
+        "",
+        "7. HASHTAGS",
+        "#YouTube #Cinematic #Storytelling #VillageLife",
+        "",
+        "8. AUDIENCE QUESTION",
+        "Which scene did you enjoy the most?",
+        "",
+        "9. CALL TO ACTION",
+        "Like, Subscribe and Share for more stories!",
+        "",
+        "VOICE GENERATION STATUS",
+        "Voice profile and scene narration are ready for the next stage.",
+        "Actual audio generation is not connected yet.",
+        "No audio file has been created."
+    ])
 
-    lines.append("5. THUMBNAIL IDEA")
-    lines.append("Create a bright, eye-catching image showing: " + topic)
-    lines.append("Thumbnail text: " + random.choice([
-        "AMAZING JOURNEY!",
-        "DISCOVER THE STORY!",
-        "YOU MUST SEE THIS!",
-        "UNBELIEVABLE!"
-    ]))
-    lines.append("")
-
-    lines.append("6. YOUTUBE DESCRIPTION")
-    lines.append(
-        "Welcome to our video about " + topic + ". "
-        "Explore this " + style + " presentation in " + category +
-        ". Created for viewers in " + audience +
-        ". Enjoy the journey and share your favourite moment in the comments."
-    )
-    lines.append("")
-
-    lines.append("7. HASHTAGS")
-    lines.append(
-        "#YouTube #Cinematic #Storytelling #" +
-        category.replace(" ", "").replace("&", "") +
-        " #VideoCreator"
-    )
-    lines.append("")
-
-    lines.append("8. AUDIENCE QUESTION")
-    lines.append("Which scene did you enjoy the most? Share your thoughts below.")
-    lines.append("")
-
-    lines.append("9. CALL TO ACTION")
-    lines.append("Like, Subscribe and Share for more videos!")
-    lines.append("")
-
-    lines.append("IMPORTANT")
-    lines.append(
-        "This is a free template-based demo. It varies scenes and text "
-        "using built-in templates. It does not connect to a real AI API "
-        "or create video files or voice audio."
-    )
-    if not is_short:
-        lines.append(
-            "Full Video mode provides a six-scene starter outline, "
-            "not a complete 8-12 minute narration script."
-        )
-
-    return jsonify({"result": "\\n".join(lines)})
+    return jsonify({"result": "\n".join(lines)})
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=10000)
