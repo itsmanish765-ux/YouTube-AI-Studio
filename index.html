@@ -1,67 +1,128 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>YouTube AI Studio PRO</title>
-
 <style>
 *{box-sizing:border-box}
-body{
- margin:0;
- font-family:Arial,sans-serif;
- background:#080d1b;
- color:white;
-}
-header{
- background:#111a30;
- padding:20px;
- text-align:center;
- border-bottom:1px solid #263653;
-}
+body{margin:0;background:#080d1b;color:white;font-family:Arial}
+header{padding:22px;text-align:center;background:#111a30}
 header h1{color:#36d9ff;margin:0}
 header p{color:#aab8d2}
-.container{padding:18px;max-width:1100px;margin:auto}
-.hero{
- background:linear-gradient(120deg,#172b54,#40216b);
- padding:25px;
- border-radius:18px;
- margin-bottom:20px;
+.container{max-width:1000px;margin:auto;padding:18px}
+.hero,.card{padding:20px;border-radius:15px;margin-bottom:16px}
+.hero{background:linear-gradient(120deg,#172b54,#40216b)}
+.card{background:#131e35;border:1px solid #263653}
+h2,h3{color:#42dfff}
+input,textarea,select{width:100%;padding:13px;margin:9px 0;background:#091326;color:white;border:1px solid #344866;border-radius:8px}
+textarea{min-height:100px}
+button{background:#00bde8;color:#06111f;border:0;padding:12px 18px;border-radius:8px;font-weight:bold;margin:5px 0}
+.output{background:#071020;padding:15px;border-radius:9px;white-space:pre-wrap;overflow-wrap:anywhere;min-height:45px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+small{color:#aab8d2}
+</style>
+</head>
+<body>
+<header>
+<h1>🚀 YouTube AI Studio PRO</h1>
+<p>All-in-One Creator Dashboard</p>
+</header>
+<main class="container">
+<section class="hero">
+<h2>Welcome to Your AI Creator Studio</h2>
+<p>Create video ideas, scripts, titles and descriptions in one place.</p>
+</section>
+<div class="card">
+<h3>🎬 Video Idea Generator</h3>
+<input id="topic" placeholder="Enter your video topic">
+<select id="language">
+<option>Hindi</option><option>English</option>
+</select>
+<button onclick="generateIdea()">Generate Idea</button>
+<div class="output" id="idea">Your idea will appear here.</div>
+</div>
+<div class="grid">
+<section class="card">
+<h3>📝 AI Video Script</h3>
+<input id="scriptTopic" placeholder="Video topic">
+<button onclick="makeScript()">Create Script</button>
+<div class="output" id="script">Script will appear here.</div>
+</section>
+<section class="card">
+<h3>🔥 Video Title</h3>
+<input id="titleTopic" placeholder="Video topic">
+<button onclick="makeTitle()">Create Title</button>
+<div class="output" id="title">Title will appear here.</div>
+</section>
+<section class="card">
+<h3>📄 Description</h3>
+<input id="descTopic" placeholder="Video topic">
+<button onclick="makeDescription()">Create Description</button>
+<div class="output" id="description">Description will appear here.</div>
+</section>
+<section class="card">
+<h3>#️⃣ Hashtag Generator</h3>
+<input id="tagTopic" placeholder="Video topic">
+<button onclick="makeTags()">Create Hashtags</button>
+<div class="output" id="tags">Hashtags will appear here.</div>
+</section>
+</div>
+<section class="card">
+<h3>📋 Your Creator Notes</h3>
+<textarea id="notes" placeholder="Write your video ideas and notes here..."></textarea>
+<button onclick="saveNotes()">Save Notes</button>
+<p id="saved"></p>
+</section>
+<section class="card">
+<h3>ℹ️ Studio Information</h3>
+<p>This is your creator dashboard. The generators currently use built-in templates. Connect an AI API and YouTube API to enable real AI generation and publishing.</p>
+</section>
+</main>
+<script>
+function value(id){
+return document.getElementById(id).value.trim();
 }
-.hero h2{font-size:26px}
-.grid{
- display:grid;
- grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
- gap:15px;
+function show(id,text){
+document.getElementById(id).textContent=text;
 }
-.card{
- background:#131e35;
- padding:20px;
- border-radius:15px;
- border:1px solid #263653;
+function generateIdea(){
+let t=value('topic');
+if(!t)return show('idea','Please enter a topic.');
+show('idea','Video idea: '+t+'\nMake an engaging video with a strong opening, useful information and a memorable ending.');
 }
-.card h3{color:#42dfff}
-button{
- background:#00bde8;
- color:#06111f;
- border:0;
- padding:12px 18px;
- border-radius:9px;
- font-weight:bold;
- cursor:pointer;
- margin-top:10px;
+function makeScript(){
+let t=value('scriptTopic');
+if(!t)return show('script','Please enter a topic.');
+show('script','INTRO:\nWelcome! Today we are talking about '+t+'.\n\nMAIN CONTENT:\nExplain the topic with three interesting points and useful examples.\n\nENDING:\nThanks for watching! Like, share and subscribe for more videos.');
 }
-button:hover{background:#65e7ff}
-input,textarea,select{
- width:100%;
- padding:13px;
- margin-top:10px;
- border-radius:8px;
- border:1px solid #344866;
- background:#091326;
- color:white;
+function makeTitle(){
+let t=value('titleTopic');
+if(!t)return show('title','Please enter a topic.');
+show('title','🔥 '+t+' | Amazing Facts and Stories You Should Know!');
 }
-textarea{min-height:110px;resize:vertical}
-.output{
- background:#071020;
- border:1px
+function makeDescription(){
+let t=value('descTopic');
+if(!t)return show('description','Please enter a topic.');
+show('description','Welcome to our video about '+t+'!\nWatch till the end and share your thoughts in the comments.\n\nLike, share and subscribe!\n\n#YouTube #'+t.replace(/\s+/g,''));
+}
+function makeTags(){
+let t=value('tagTopic');
+if(!t)return show('tags','Please enter a topic.');
+show('tags','#YouTube #'+t.replace(/\s+/g,'')+' #Trending #Videos #Creator');
+}
+function saveNotes(){
+try{
+localStorage.setItem('creatorNotes',value('notes'));
+show('saved','Notes saved on this device.');
+}catch(e){
+show('saved','Unable to save notes on this browser.');
+}
+}
+try{
+document.getElementById('notes').value=localStorage.getItem('creatorNotes')||'';
+}catch(e){}
+</script>
+</body>
+</html>
