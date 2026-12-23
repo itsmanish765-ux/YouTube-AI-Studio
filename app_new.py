@@ -1,116 +1,120 @@
 
-from flask import Flask, request, jsonify, render_template_string, send_file
+from flask import Flask, request, jsonify, send_file
 import asyncio
 import io
-import json
 import edge_tts
+import json
 
 app = Flask(__name__)
 
-DEFAULT_SCRIPT = """
-A beautiful day begins in an Indian village, as golden sunlight gently touches every home.
+DEFAULT_SCRIPT = """A beautiful day begins in an Indian village.
+Golden sunlight touches the green fields and village homes.
+Farmers work hard in their fields with dedication.
+Children play and neighbours share happy moments.
+Birds fly above the trees in the fresh countryside air.
+As evening arrives, the golden sun sets behind the fields.
+My village, my pride."""
 
-Fresh air moves across the countryside, and endless green fields shine beneath the morning sky.
-
-Farmers head into their fields, working with care and dedication. Their hard work brings food from the land to our tables.
-
-Around the village, neighbours greet one another, children enjoy simple moments, and old traditions keep everyone connected.
-
-Birds fly over the trees as a soft breeze moves through the countryside.
-
-By evening, the golden sun slowly sets behind the fields, bringing peace to the village.
-
-This is more than a place. It is our home, our culture, and our identity.
-
-My village, my pride. Subscribe to MyVillageStories786 for more beautiful village stories. Like, share, and stay connected!
-"""
-
-HTML = """
+HTML = r"""
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>YouTube AI Studio</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#101827;color:white;font-family:Arial;padding:15px}
+body{
+ margin:0;padding:16px;background:#101827;color:white;
+ font-family:Arial,sans-serif
+}
 .container{max-width:850px;margin:auto}
 h1{text-align:center;color:#38bdf8}
-.card{background:#1e293b;padding:18px;border-radius:14px;margin:15px 0}
-input,select,textarea{width:100%;padding:13px;margin:8px 0;border:0;border-radius:8px;font-size:16px}
-textarea{min-height:150px}
-button{width:100%;padding:14px;background:#0ea5e9;color:white;border:0;border-radius:9px;font-size:16px;font-weight:bold;margin:8px 0}
-.scene{background:#334155;padding:14px;border-radius:10px;margin:12px 0}
-.scene h3{color:#7dd3fc}
-.small{color:#cbd5e1;font-size:14px}
-a{color:#7dd3fc}
-#status{white-space:pre-wrap;color:#fde68a}
+.subtitle{text-align:center;color:#cbd5e1}
+.card{
+ background:#1e293b;padding:16px;border-radius:14px;
+ margin:15px 0;border:1px solid #334155
+}
+h2{color:#38bdf8;font-size:20px}
+label{display:block;margin:12px 0 6px}
+input,textarea,select{
+ width:100%;padding:12px;border-radius:8px;
+ border:1px solid #475569;background:#0f172a;
+ color:white;font-size:15px
+}
+textarea{min-height:110px;resize:vertical}
+button{
+ width:100%;padding:13px;margin-top:12px;
+ border:0;border-radius:9px;background:#0284c7;
+ color:white;font-size:16px;font-weight:bold
+}
+button:active{opacity:.8}
+.scene{
+ background:#0f172a;padding:13px;border-radius:10px;
+ margin:12px 0;border:1px solid #334155
+}
+.scene h3{color:#fbbf24;margin:0 0 8px}
+.scene p{line-height:1.5;color:#e2e8f0}
+.small{color:#94a3b8;font-size:13px}
+#status{color:#fbbf24;white-space:pre-wrap}
+a{color:#38bdf8}
 </style>
 </head>
 <body>
 <div class="container">
 
 <h1>🎬 YouTube AI Studio</h1>
-<p style="text-align:center">Complete AI Video Planning & Voice Studio</p>
+<p class="subtitle">Your All-in-One Video Planning & Voice Studio</p>
 
 <div class="card">
-<h2>1. Video Settings</h2>
-<label>Video Topic</label>
-<input id="topic" value="Beautiful Indian Village Life">
+<h2>1. Video Topic</h2>
+<label>Enter your video topic</label>
+<input id="topic" value="Indian Village Life"
+placeholder="Enter your video topic">
 
-<label>Video Format</label>
-<select id="format">
-<option value="9:16">YouTube Shorts 9:16</option>
-<option value="16:9">YouTube Video 16:9</option>
-</select>
-
-<label>Target Audience</label>
-<select id="audience">
-<option>USA Audience</option>
-<option>India Audience</option>
-<option>Worldwide Audience</option>
-</select>
-
-<label>Video Style</label>
-<select id="style">
-<option>Cinematic Realistic 4K</option>
-<option>Ultra Realistic Documentary</option>
-<option>Beautiful Nature Film</option>
-</select>
-
-<button onclick="makePlan()">Generate Video Plan</button>
-</div>
-
-<div class="card">
-<h2>2. Six Scene Video Prompts</h2>
+<button onclick="makeScenes()">Generate Six Scenes</button>
 <div id="scenes"></div>
-<button onclick="downloadPrompts()">Download All Video Prompts</button>
 </div>
 
 <div class="card">
-<h2>3. English Voice-over Script</h2>
-<p class="small">Approximately 60-second narration. You can edit it.</p>
+<h2>2. Voice Over Studio</h2>
+<label>Voice Script</label>
 <textarea id="script"></textarea>
-<button onclick="makeVoice()">Generate AI Voice MP3</button>
+
+<label>Voice Language</label>
+<select id="voice">
+<option value="en-US-GuyNeural">English Male</option>
+<option value="en-US-JennyNeural">English Female</option>
+<option value="hi-IN-MadhurNeural">Hindi Male</option>
+<option value="hi-IN-SwaraNeural">Hindi Female</option>
+</select>
+
+<label>
+<input type="checkbox" id="addCta" style="width:auto">
+ Add Like / Subscribe message
+</label>
+
+<label>Optional Subscribe Message</label>
+<input id="cta" value="Subscribe for more amazing videos!">
+
+<button onclick="generateVoice()">Generate Voice MP3</button>
 <p id="status"></p>
-<audio id="player" controls style="width:100%;display:none"></audio>
-<br>
-<a id="downloadAudio" style="display:none" download="MyVillageStories786-Voice.mp3">Download Voice MP3</a>
+<div id="audioResult"></div>
 </div>
 
 <div class="card">
-<h2>4. YouTube Details</h2>
-<p id="ytTitle"></p>
-<p id="ytDescription"></p>
-<p id="hashtags"></p>
-<button onclick="copyYouTube()">Copy YouTube Details</button>
-</div>
+<h2>3. YouTube Details</h2>
+<label>Video Title</label>
+<input id="title" value="Beautiful Indian Village Life">
 
-<div class="card">
-<h2>5. Channel Branding</h2>
-<h3>🌾 MyVillageStories786</h3>
-<p>Like 👍 Share ↗️ Subscribe 🔔</p>
-<p class="small">Indian Village Life • Farming • Village Traditions • Nature</p>
+<label>Description</label>
+<textarea id="description">Explore the beauty of Indian village life, green fields, farming and beautiful sunsets.</textarea>
+
+<label>Hashtags</label>
+<input id="hashtags" value="#IndianVillage #VillageLife #Farming #Nature">
+
+<button onclick="copyDetails()">Copy YouTube Details</button>
+<p id="copyStatus"></p>
 </div>
 
 </div>
@@ -119,160 +123,161 @@ a{color:#7dd3fc}
 const defaultScript = __DEFAULT_SCRIPT__;
 
 const sceneData = [
-{title:"SCENE 1 — MORNING",visual:"A peaceful Indian village at sunrise, golden sunlight falling over traditional village houses, birds flying in the sky, soft morning mist, cinematic drone establishing shot."},
-{title:"SCENE 2 — GREEN FIELDS",visual:"Wide green agricultural fields in rural India, fresh morning breeze, beautiful crops moving gently, sunlight shining across the landscape, cinematic slow camera movement."},
-{title:"SCENE 3 — FARMERS",visual:"Indian farmers working in green fields, a tractor moving through farmland, realistic farming activities, wide drone view, cinematic documentary style."},
-{title:"SCENE 4 — VILLAGE LIFE",visual:"Beautiful everyday Indian village life, traditional homes, neighbours greeting each other, children playing, village pathways, warm natural lighting, realistic cinematic shots."},
-{title:"SCENE 5 — NATURE",visual:"Beautiful Indian countryside nature, large green trees, birds flying, peaceful village pond, gentle breeze, natural cinematic camera movement."},
-{title:"SCENE 6 — SUNSET",visual:"Beautiful golden sunset behind an Indian village, orange sky over green fields, peaceful village silhouettes, cinematic slow motion, emotional ending shot."}
+ ["MORNING","Golden sunrise over a peaceful Indian village, village homes, birds flying and warm morning light."],
+ ["GREEN FIELDS","Wide cinematic view of beautiful green agricultural fields, gentle wind and natural countryside scenery."],
+ ["FARMERS","Indian farmers working in green fields, tractor moving through farmland, realistic farming life."],
+ ["VILLAGE LIFE","Traditional village homes, children playing, people walking and daily rural life."],
+ ["NATURE","Beautiful trees, birds, countryside paths and peaceful natural surroundings."],
+ ["SUNSET","Golden sunset behind village fields, warm orange sky and a peaceful cinematic ending."]
 ];
 
-function makePlan(){
-    const topic=document.getElementById("topic").value||"Indian Village Life";
-    const format=document.getElementById("format").value;
-    const audience=document.getElementById("audience").value;
-    const style=document.getElementById("style").value;
-
-    let html="";
-
-    sceneData.forEach((scene,i)=>{
-        const prompt=scene.visual+" Topic: "+topic+". Style: "+style+". Format: "+format+". Audience: "+audience+". High quality, smooth camera movement, natural lighting, professional cinematic video.";
-
-        html+=`<div class="scene">
-        <h3>${scene.title}</h3>
-        <p>${scene.visual}</p>
-        <b>Video Prompt:</b>
-        <textarea id="prompt${i}" readonly>${prompt}</textarea>
-        <button onclick="copyPrompt(${i})">Copy This Scene Prompt</button>
-        </div>`;
-    });
-
-    document.getElementById("scenes").innerHTML=html;
-    document.getElementById("script").value=defaultScript;
-
-    document.getElementById("ytTitle").innerText=
-    "Title: Beautiful Indian Village Life | MyVillageStories786";
-
-    document.getElementById("ytDescription").innerText=
-    "Description: Experience the beauty of Indian village life, green fields, hardworking farmers, village traditions and peaceful nature. Subscribe to MyVillageStories786 for more village stories!";
-
-    document.getElementById("hashtags").innerText=
-    "#MyVillageStories786 #IndianVillageLife #VillageLife #Farming #VillageStories #Nature";
-
-    document.getElementById("status").innerText="Video plan ready — 6 scenes created.";
+function makeScenes(){
+ const topic=document.getElementById("topic").value.trim();
+ if(!topic){alert("Please enter a video topic.");return;}
+ const area=document.getElementById("scenes");
+ area.innerHTML="";
+ sceneData.forEach((scene,index)=>{
+  const prompt=scene[1]+" Video topic: "+topic+
+   ". Cinematic realistic style, smooth camera movement, vertical 9:16.";
+  const div=document.createElement("div");
+  div.className="scene";
+  const heading=document.createElement("h3");
+  heading.textContent="Scene "+(index+1)+": "+scene[0];
+  const description=document.createElement("p");
+  description.textContent=prompt;
+  const copy=document.createElement("button");
+  copy.textContent="Copy Scene Prompt";
+  copy.onclick=()=>copyText(prompt);
+  div.appendChild(heading);
+  div.appendChild(description);
+  div.appendChild(copy);
+  area.appendChild(div);
+ });
 }
 
-function copyPrompt(i){
-    const text=document.getElementById("prompt"+i).value;
-    navigator.clipboard.writeText(text).then(()=>alert("Scene prompt copied!"));
+function copyText(text){
+ if(navigator.clipboard && navigator.clipboard.writeText){
+  navigator.clipboard.writeText(text).then(()=>{
+   alert("Copied successfully!");
+  }).catch(()=>fallbackCopy(text));
+ }else{fallbackCopy(text);}
 }
 
-function downloadPrompts(){
-    let text="MyVillageStories786 — SIX VIDEO PROMPTS\n\n";
-    sceneData.forEach((scene)=>{
-        text+=scene.title+"\n"+scene.visual+"\n\n";
-    });
-    const blob=new Blob([text],{type:"text/plain"});
-    const url=URL.createObjectURL(blob);
-    const a=document.createElement("a");
-    a.href=url;
-    a.download="MyVillageStories786-Video-Prompts.txt";
-    a.click();
-    URL.revokeObjectURL(url);
+function fallbackCopy(text){
+ const box=document.createElement("textarea");
+ box.value=text;
+ document.body.appendChild(box);
+ box.select();
+ document.execCommand("copy");
+ box.remove();
+ alert("Copied!");
 }
 
-async function makeVoice(){
-    const text=document.getElementById("script").value.trim();
-    const status=document.getElementById("status");
-    const button=document.querySelector("button[onclick='makeVoice()']");
+async function generateVoice(){
+ const status=document.getElementById("status");
+ const result=document.getElementById("audioResult");
+ let script=document.getElementById("script").value.trim();
 
-    if(!text){
-        status.innerText="Please enter a voice-over script.";
-        return;
-    }
+ if(!script){alert("Please enter a voice script.");return;}
 
-    status.innerText="Generating voice MP3... Please wait.";
-    button.disabled=true;
-    button.innerText="Generating...";
+ if(document.getElementById("addCta").checked){
+  const cta=document.getElementById("cta").value.trim();
+  if(cta) script += "\n\n"+cta;
+ }
 
-    try{
-        const response=await fetch("/generate_voice",{
-            method:"POST",
-            headers:{"Content-Type":"application/json"},
-            body:JSON.stringify({text:text})
-        });
+ status.textContent="Generating voice... Please wait.";
+ result.innerHTML="";
 
-        if(!response.ok){
-            const error=await response.json();
-            throw new Error(error.error||"Voice generation failed.");
-        }
+ try{
+  const response=await fetch("/generate_voice",{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({
+    text:script,
+    voice:document.getElementById("voice").value
+   })
+  });
 
-        const blob=await response.blob();
-        const url=URL.createObjectURL(blob);
+  const data=await response.json();
 
-        const player=document.getElementById("player");
-        player.src=url;
-        player.style.display="block";
+  if(!response.ok){
+   throw new Error(data.error || "Voice generation failed.");
+  }
 
-        const download=document.getElementById("downloadAudio");
-        download.href=url;
-        download.style.display="inline-block";
-        download.innerText="⬇ Download Voice MP3";
+  const audio=document.createElement("audio");
+  audio.controls=true;
+  audio.src=data.audio_url;
 
-        status.innerText="Voice MP3 is ready!";
-    }catch(error){
-        status.innerText="Error: "+error.message;
-    }finally{
-        button.disabled=false;
-        button.innerText="Generate AI Voice MP3";
-    }
+  const link=document.createElement("a");
+  link.href=data.audio_url;
+  link.download="youtube_voice.mp3";
+  link.textContent="Download MP3";
+
+  result.appendChild(audio);
+  result.appendChild(document.createElement("br"));
+  result.appendChild(link);
+  status.textContent="Voice generated successfully!";
+ }catch(error){
+  status.textContent="Error: "+error.message;
+ }
 }
 
-function copyYouTube(){
-    const text=
-    document.getElementById("ytTitle").innerText+"\n\n"+
-    document.getElementById("ytDescription").innerText+"\n\n"+
-    document.getElementById("hashtags").innerText;
-
-    navigator.clipboard.writeText(text).then(()=>alert("YouTube details copied!"));
+function copyDetails(){
+ const details=
+ "Title: "+document.getElementById("title").value+
+ "\n\nDescription: "+document.getElementById("description").value+
+ "\n\nHashtags: "+document.getElementById("hashtags").value;
+ copyText(details);
+ document.getElementById("copyStatus").textContent="Details copied!";
 }
 
-document.addEventListener("DOMContentLoaded",makePlan);
+document.getElementById("script").value=defaultScript;
+makeScenes();
 </script>
 </body>
 </html>
 """
 
-HTML = HTML.replace("__DEFAULT_SCRIPT__", json.dumps(DEFAULT_SCRIPT))
-
-
 @app.route("/")
 def home():
-    return render_template_string(HTML)
-
+    return HTML
 
 @app.route("/health")
 def health():
-    return jsonify({"status": "ok", "app": "YouTube AI Studio"})
-
+    return jsonify({
+        "status": "ok",
+        "app": "YouTube AI Studio"
+    })
 
 @app.route("/generate_voice", methods=["POST"])
 def generate_voice():
     data = request.get_json(silent=True) or {}
     text = data.get("text", "").strip()
+    voice = data.get("voice", "en-US-GuyNeural")
+
+    allowed_voices = [
+        "en-US-GuyNeural",
+        "en-US-JennyNeural",
+        "hi-IN-MadhurNeural",
+        "hi-IN-SwaraNeural"
+    ]
 
     if not text:
         return jsonify({"error": "Voice script is empty."}), 400
 
     if len(text) > 5000:
-        return jsonify({"error": "Script is too long. Keep it under 5000 characters."}), 400
+        return jsonify({"error": "Script is too long. Maximum 5000 characters."}), 400
+
+    if voice not in allowed_voices:
+        voice = "en-US-GuyNeural"
 
     async def create_audio():
         audio = io.BytesIO()
         communicate = edge_tts.Communicate(
             text,
-            "en-US-GuyNeural",
-            rate="-5%"
+            voice,
+            rate="+0%",
+            volume="+0%"
         )
         async for chunk in communicate.stream():
             if chunk["type"] == "audio":
@@ -281,15 +286,20 @@ def generate_voice():
         return audio
 
     try:
-        audio = asyncio.run(create_audio())
+        audio_file = asyncio.run(create_audio())
+
+        if audio_file.getbuffer().nbytes == 0:
+            return jsonify({"error": "No audio was generated."}), 500
+
         return send_file(
-            audio,
+            audio_file,
             mimetype="audio/mpeg",
             as_attachment=True,
-            download_name="MyVillageStories786-Voice.mp3"
+            download_name="youtube_voice.mp3"
         )
-    except Exception as e:
-        return jsonify({"error": "Voice generation failed: " + str(e)}), 500
+
+    except Exception as error:
+        return jsonify({"error": str(error)}), 500
 
 
 if __name__ == "__main__":
