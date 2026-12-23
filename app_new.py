@@ -2,8 +2,9 @@
 @app.route("/generate_voice", methods=["POST"])
 def generate_voice():
     data = request.get_json(silent=True) or {}
+
     text = str(data.get("text") or "").strip()
-    voice = str(data.get("voice") or "en-US-GuyNeural").strip()
+    voice = str(data.get("voice") or "hi-IN-MadhurNeural").strip()
 
     allowed_voices = {
         "en-US-GuyNeural",
@@ -13,16 +14,25 @@ def generate_voice():
     }
 
     if not text:
-        return jsonify({"error": "Please enter a voice-over script."}), 400
+        return jsonify({
+            "error": "Please enter a voice-over script."
+        }), 400
+
     if len(text) > 5000:
-        return jsonify({"error": "Script is too long."}), 400
+        return jsonify({
+            "error": "Script is too long. Maximum 5000 characters allowed."
+        }), 400
+
     if voice not in allowed_voices:
-        return jsonify({"error": "Selected voice is not supported."}), 400
+        return jsonify({
+            "error": "Selected voice is not supported."
+        }), 400
 
     audio_file = io.BytesIO()
 
     async def create_audio():
         communicate = edge_tts.Communicate(text, voice)
+
         async for chunk in communicate.stream():
             if chunk["type"] == "audio":
                 audio_file.write(chunk["data"])
@@ -32,7 +42,9 @@ def generate_voice():
         audio_file.seek(0)
 
         if audio_file.getbuffer().nbytes == 0:
-            return jsonify({"error": "No audio was generated."}), 500
+            return jsonify({
+                "error": "No audio was generated."
+            }), 500
 
         return send_file(
             audio_file,
@@ -43,6 +55,7 @@ def generate_voice():
 
     except Exception:
         app.logger.exception("Voice generation failed")
+
         return jsonify({
             "error": "Voice generation failed. Please try again."
         }), 500
