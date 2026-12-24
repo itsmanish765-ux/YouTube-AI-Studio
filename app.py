@@ -1,22 +1,40 @@
 
-from flask import Flask, request, jsonify, render_template_string, send_file
+import os
 import re
 import io
+import json
 import asyncio
 import zipfile
-import edge_tts
 import logging
+import urllib.request
+import urllib.error
+
+import edge_tts
+from flask import (
+    Flask, request, jsonify,
+    render_template_string, send_file
+)
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
 
 logging.basicConfig(level=logging.INFO)
 
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
+OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-4.1-mini")
+
 VOICES = {
     "hi_male": "hi-IN-MadhurNeural",
     "hi_female": "hi-IN-SwaraNeural",
     "en_male": "en-US-GuyNeural",
     "en_female": "en-US-JennyNeural"
+}
+
+DURATIONS = {
+    "1": {"seconds": 60, "shots": 6},
+    "3": {"seconds": 180, "shots": 18},
+    "5": {"seconds": 300, "shots": 30},
+    "10": {"seconds": 600, "shots": 60}
 }
 
 HTML = """
@@ -28,782 +46,649 @@ HTML = """
 <title>YouTube AI Studio</title>
 
 <style>
-* {
-    box-sizing: border-box;
-}
+* {box-sizing:border-box}
 
 body {
-    font-family: Arial, sans-serif;
-    background: #0f172a;
-    color: white;
-    padding: 12px;
-    margin: 0;
+    margin:0;
+    padding:12px;
+    background:#0f172a;
+    color:white;
+    font-family:Arial,sans-serif;
 }
 
 .card {
-    background: #1e293b;
-    padding: 18px;
-    border-radius: 16px;
-    max-width: 800px;
-    margin: 15px auto;
+    max-width:850px;
+    margin:15px auto;
+    padding:18px;
+    background:#1e293b;
+    border-radius:16px;
 }
 
-h1 {
-    color: #fb7185;
-    text-align: center;
-    font-size: 26px;
-}
-
-h2 {
-    color: #38bdf8;
-}
-
-h3 {
-    color: #7dd3fc;
-}
+h1 {text-align:center;color:#fb7185}
+h2 {color:#38bdf8}
+h3 {color:#7dd3fc}
 
 .subtitle {
-    text-align: center;
-    color: #cbd5e1;
+    text-align:center;
+    color:#cbd5e1;
 }
 
-input, select, button {
-    width: 100%;
-    padding: 13px;
-    margin: 8px 0;
-    border: none;
-    border-radius: 9px;
-    font-size: 15px;
+input,select,textarea,button {
+    width:100%;
+    padding:13px;
+    margin:8px 0;
+    border:0;
+    border-radius:9px;
+    font-size:15px;
 }
 
-input, select {
-    background: #f8fafc;
-    color: #111827;
+input,select,textarea {
+    background:#f8fafc;
+    color:#111827;
+}
+
+textarea {
+    min-height:90px;
+    resize:vertical;
 }
 
 button {
-    background: #e11d48;
-    color: white;
-    font-weight: bold;
-    cursor: pointer;
+    background:#e11d48;
+    color:white;
+    font-weight:bold;
+    cursor:pointer;
 }
 
 button:disabled {
-    opacity: 0.55;
-    cursor: wait;
+    opacity:.5;
+    cursor:wait;
 }
 
-.copy-btn {
-    background: #0284c7;
-}
+.blue {background:#0284c7}
+.purple {background:#7c3aed}
+.green {background:#059669}
+.orange {background:#ea580c}
+.dark {background:#334155}
 
-.voice-btn {
-    background: #7c3aed;
-}
-
-.download-btn {
-    background: #059669;
-}
-
-.all-btn {
-    background: #ea580c;
-}
-
-.zip-btn {
-    background: #047857;
+.box {
+    background:#0f172a;
+    padding:14px;
+    border-radius:10px;
+    margin:12px 0;
+    overflow-wrap:anywhere;
 }
 
 .shot {
-    background: #334155;
-    padding: 15px;
-    border-radius: 12px;
-    margin: 15px 0;
-    line-height: 1.6;
-    overflow-wrap: anywhere;
-}
-
-.tag {
-    color: #fbbf24;
-    font-weight: bold;
-}
-
-.info {
-    background: #0f172a;
-    padding: 12px;
-    border-radius: 9px;
-    margin: 12px 0;
-}
-
-#error {
-    color: #fca5a5;
-    font-weight: bold;
-    white-space: pre-wrap;
-}
-
-#status {
-    color: #86efac;
-    font-weight: bold;
-    margin: 12px 0;
-}
-
-audio {
-    width: 100%;
-    margin-top: 12px;
-}
-
-.audio-box {
-    background: #0f172a;
-    padding: 12px;
-    border-radius: 10px;
-    margin-top: 12px;
-}
-
-.audio-title {
-    color: #86efac;
-    font-weight: bold;
-}
-
-.save-link {
-    display: block;
-    background: #059669;
-    color: white;
-    padding: 12px;
-    text-align: center;
-    text-decoration: none;
-    border-radius: 8px;
-    margin-top: 12px;
-    font-weight: bold;
-}
-
-.progress-box {
-    background: #0f172a;
-    height: 12px;
-    border-radius: 20px;
-    overflow: hidden;
-    margin: 12px 0;
-}
-
-.progress-bar {
-    height: 100%;
-    width: 0%;
-    background: #22c55e;
-    transition: width 0.3s;
-}
-
-.footer {
-    text-align: center;
-    color: #94a3b8;
-    font-size: 13px;
-    margin-top: 20px;
-}
-
-label {
-    display: block;
-    color: #cbd5e1;
-    margin-top: 12px;
+    background:#334155;
+    padding:14px;
+    border-radius:12px;
+    margin:14px 0;
+    line-height:1.6;
+    overflow-wrap:anywhere;
 }
 
 .small {
-    color: #cbd5e1;
-    font-size: 13px;
+    color:#cbd5e1;
+    font-size:13px;
 }
 
-@media(max-width:480px) {
-    .card {
-        padding: 14px;
-    }
+.status {
+    color:#86efac;
+    font-weight:bold;
+}
 
-    h1 {
-        font-size: 23px;
-    }
+.error {
+    color:#fca5a5;
+    white-space:pre-wrap;
+}
+
+audio {width:100%;margin-top:10px}
+
+a.download {
+    display:block;
+    padding:12px;
+    background:#059669;
+    color:white;
+    text-align:center;
+    border-radius:8px;
+    text-decoration:none;
+    margin-top:10px;
+}
+
+.progress {
+    background:#0f172a;
+    height:12px;
+    border-radius:20px;
+    overflow:hidden;
+}
+
+.bar {
+    height:100%;
+    width:0;
+    background:#22c55e;
+}
+
+.footer {
+    text-align:center;
+    color:#94a3b8;
+    margin-top:20px;
+    font-size:13px;
 }
 </style>
 </head>
 
 <body>
-
 <div class="card">
 
 <h1>🎬 YouTube AI Studio</h1>
-<p class="subtitle">
-Complete AI Video & Voice Studio
-</p>
+<p class="subtitle">Complete AI Video & Voice Studio</p>
 
-<h2>⚙️ Video Settings</h2>
+<div class="box">
+<h2>✨ AI Video Automation</h2>
+<label>Channel Name</label>
+<input id="channel" placeholder="Enter your YouTube channel name">
 
-<div class="info">
-<p>🎥 Duration: 60 Seconds</p>
-<p>🎞️ Shots: 6 × 10 Seconds</p>
-<p>🎙️ Voice-over: Hindi & English</p>
-<p>📱 Format: Vertical 9:16</p>
-<p>✨ Quality: Cinematic 4K</p>
-</div>
+<label>Video Topic</label>
+<input id="topic" maxlength="250"
+placeholder="Example: My Beautiful Village">
 
-<label>Enter Video Topic</label>
+<label>Video Duration</label>
+<select id="duration">
+<option value="1">1 Minute</option>
+<option value="3">3 Minutes</option>
+<option value="5">5 Minutes</option>
+<option value="10">10 Minutes</option>
+</select>
 
-<input
-id="topic"
-maxlength="250"
-placeholder="Enter your video topic..."
->
+<label>Language</label>
+<select id="language">
+<option value="hi">Hindi</option>
+<option value="en">English</option>
+</select>
 
-<button id="generateBtn" onclick="generate()">
-🚀 Generate 6 Video Shots
+<label>Voice</label>
+<select id="gender">
+<option value="male">Male</option>
+<option value="female">Female</option>
+</select>
+
+<label>Video Format</label>
+<select id="format">
+<option value="9:16">Vertical 9:16</option>
+<option value="16:9">Landscape 16:9</option>
+</select>
+
+<button id="generateBtn" onclick="generatePlan()">
+🚀 Generate Complete AI Script & Scenes
 </button>
 
+<button class="orange" onclick="nextVideo()">
+🎬 Next Video
+</button>
+</div>
+
+<div class="box">
+<h2>🤖 ChatGPT Style AI Assistant</h2>
+<div id="chatHistory"></div>
+
+<textarea id="chatMessage"
+placeholder="Ask AI anything about your video..."></textarea>
+
+<button class="blue" onclick="sendChat()">
+💬 Send Message to AI
+</button>
+</div>
+
+<div class="box">
 <h2>🎙️ MP3 Voice Studio</h2>
 
-<label>Choose Language</label>
-
-<select id="language" onchange="updateVoiceText()">
-<option value="en">English</option>
-<option value="hi">Hindi</option>
-</select>
-
-<label>Choose Voice</label>
-
-<select id="gender">
-<option value="male">Male Voice</option>
-<option value="female">Female Voice</option>
-</select>
-
-<button
-class="all-btn"
-id="allBtn"
-onclick="generateAll()"
-disabled
->
-🎵 Generate & Preview All 6 MP3
+<button class="purple" id="allBtn"
+onclick="generateAll()" disabled>
+🎵 Generate All Scene MP3
 </button>
 
-<button
-class="zip-btn"
-id="zipBtn"
-onclick="downloadZip()"
-disabled
->
-📦 Download All 6 MP3 (ZIP)
+<button class="green" id="combinedBtn"
+onclick="generateCombined()" disabled>
+🎧 Generate Complete Voice MP3
 </button>
 
-<div class="progress-box">
-<div id="progressBar" class="progress-bar"></div>
+<button class="green" id="zipBtn"
+onclick="downloadZip()" disabled>
+📦 Download All MP3 ZIP
+</button>
+
+<div class="progress">
+<div class="bar" id="progressBar"></div>
+</div>
 </div>
 
-<p id="status"></p>
-<p id="error"></p>
+<p id="status" class="status"></p>
+<p id="error" class="error"></p>
 
 <div id="result"></div>
 
 <div class="footer">
-YouTube AI Studio | Video & MP3 Creator
+YouTube AI Studio | Complete AI Creator Platform
 </div>
-
 </div>
 
 <script>
 let currentShots = [];
-let audioURLs = {};
-let isGenerating = false;
+let busy = false;
 
-function addText(parent, tag, text, className) {
+function status(t) {
+    document.getElementById("status").textContent = t;
+}
+
+function errorText(t) {
+    document.getElementById("error").textContent = t;
+}
+
+function progress(v) {
+    document.getElementById("progressBar").style.width = v + "%";
+}
+
+async function api(url, data) {
+    const r = await fetch(url, {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify(data)
+    });
+
+    if (!r.ok) {
+        let message = "Server error";
+        try {
+            const d = await r.json();
+            message = d.error || message;
+        } catch(e) {}
+        throw new Error(message);
+    }
+    return r;
+}
+
+function voiceKey() {
+    return document.getElementById("language").value +
+        "_" + document.getElementById("gender").value;
+}
+
+function voiceText(shot) {
+    return document.getElementById("language").value === "hi"
+        ? shot.voice_hi : shot.voice;
+}
+
+function add(parent, tag, text, cls) {
     const el = document.createElement(tag);
     el.textContent = text;
-
-    if (className) {
-        el.className = className;
-    }
-
+    if (cls) el.className = cls;
     parent.appendChild(el);
     return el;
 }
 
-function getVoiceKey() {
-    const language =
-        document.getElementById("language").value;
+async function generatePlan() {
+    if (busy) return;
 
-    const gender =
-        document.getElementById("gender").value;
-
-    return language + "_" + gender;
-}
-
-function getVoiceText(shot) {
-    return document.getElementById("language").value === "hi"
-        ? shot.voice_hi
-        : shot.voice;
-}
-
-function setStatus(message) {
-    document.getElementById("status").textContent = message;
-}
-
-function setError(message) {
-    document.getElementById("error").textContent = message;
-}
-
-function setProgress(value) {
-    document.getElementById("progressBar").style.width =
-        Math.max(0, Math.min(100, value)) + "%";
-}
-
-function clearAudioURLs() {
-    Object.values(audioURLs).forEach(url => {
-        URL.revokeObjectURL(url);
-    });
-
-    audioURLs = {};
-}
-
-function updateVoiceText() {
-    document.querySelectorAll(".voice-text").forEach(
-        (el, index) => {
-            if (currentShots[index]) {
-                el.textContent =
-                    getVoiceText(currentShots[index]);
-            }
-        }
-    );
-}
-
-async function copyText(text, button, original) {
-    try {
-        await navigator.clipboard.writeText(text);
-        button.textContent = "✅ Copied!";
-    } catch (error) {
-        button.textContent = "Copy unavailable";
-    }
-
-    setTimeout(() => {
-        button.textContent = original;
-    }, 1800);
-}
-
-async function readResponse(response) {
-    if (!response.ok) {
-        let message = "Request failed.";
-
-        try {
-            const data = await response.json();
-            message = data.error || message;
-        } catch (error) {
-            message = "Server error. Please try again.";
-        }
-
-        throw new Error(message);
-    }
-
-    return response;
-}
-
-async function generate() {
-    if (isGenerating) return;
-
-    const topic =
-        document.getElementById("topic").value.trim();
-
-    const result =
-        document.getElementById("result");
-
-    const button =
-        document.getElementById("generateBtn");
-
-    setError("");
-    setStatus("");
-    setProgress(0);
+    const topic = document.getElementById("topic").value.trim();
 
     if (!topic) {
-        setError("Please enter your video topic.");
+        errorText("Please enter a video topic.");
         return;
     }
 
-    clearAudioURLs();
+    busy = true;
+    errorText("");
+    status("AI is preparing your complete video plan...");
+    progress(0);
 
+    const btn = document.getElementById("generateBtn");
+    btn.disabled = true;
+
+    document.getElementById("result").innerHTML = "";
     currentShots = [];
-    result.innerHTML = "";
 
     document.getElementById("allBtn").disabled = true;
     document.getElementById("zipBtn").disabled = true;
-
-    isGenerating = true;
-    button.disabled = true;
-    button.textContent = "⏳ Creating Video Plan...";
+    document.getElementById("combinedBtn").disabled = true;
 
     try {
-        const response = await fetch("/generate", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-                topic: topic
-            })
+        const r = await api("/generate", {
+            topic:topic,
+            duration:document.getElementById("duration").value,
+            language:document.getElementById("language").value,
+            channel:document.getElementById("channel").value,
+            format:document.getElementById("format").value
         });
 
-        await readResponse(response);
-
-        const data = await response.json();
-
+        const data = await r.json();
         currentShots = data.shots;
 
-        addText(
-            result,
-            "h2",
-            "🎥 Your 60 Second Video Plan"
-        );
+        const result = document.getElementById("result");
 
-        data.shots.forEach((shot, index) => {
+        add(result,"h2","🎬 "+data.total_duration+" Video Plan");
+        add(result,"p","Total Scenes: "+currentShots.length);
+
+        currentShots.forEach((shot,index) => {
             const box = document.createElement("div");
             box.className = "shot";
 
-            addText(box, "h3", shot.title);
+            add(box,"h3",shot.title);
+            add(box,"p","⏱️ "+shot.duration);
+            add(box,"p","🎥 Visual: "+shot.visual);
+            add(box,"p","🎙️ Voice-over:");
+            add(box,"p",voiceText(shot));
 
-            addText(
-                box,
-                "p",
-                "⏱️ Duration: " + shot.duration
+            add(box,"p","✨ AI Video Prompt:");
+            add(box,"p",shot.prompt);
+
+            const copy = add(box,"button","📋 Copy Video Prompt","blue");
+            copy.onclick = async () => {
+                try {
+                    await navigator.clipboard.writeText(shot.prompt);
+                    copy.textContent = "Copied!";
+                } catch(e) {
+                    copy.textContent = "Copy unavailable";
+                }
+            };
+
+            const audioButton = add(
+                box,"button","🎵 Generate MP3","purple"
             );
 
-            addText(
-                box,
-                "p",
-                "🎬 Visual: " + shot.visual
-            );
+            audioButton.onclick = () =>
+                generateOne(index,audioButton);
 
-            addText(
-                box,
-                "p",
-                "🎙️ Voice-over:"
-            );
+            const area = document.createElement("div");
+            area.id = "audio-"+index;
+            box.appendChild(area);
 
-            addText(
-                box,
-                "p",
-                getVoiceText(shot),
-                "voice-text"
-            );
-
-            const copyVoice = addText(
-                box,
-                "button",
-                "📋 Copy Voice-over Text",
-                "copy-btn"
-            );
-
-            copyVoice.addEventListener("click", () => {
-                copyText(
-                    getVoiceText(shot),
-                    copyVoice,
-                    "📋 Copy Voice-over Text"
-                );
-            });
-
-            addText(
-                box,
-                "p",
-                "✨ AI Video Prompt:",
-                "tag"
-            );
-
-            addText(box, "p", shot.prompt);
-
-            const copyPrompt = addText(
-                box,
-                "button",
-                "📋 Copy AI Video Prompt",
-                "copy-btn"
-            );
-
-            copyPrompt.addEventListener("click", () => {
-                copyText(
-                    shot.prompt,
-                    copyPrompt,
-                    "📋 Copy AI Video Prompt"
-                );
-            });
-
-            const mp3Button = addText(
-                box,
-                "button",
-                "🎵 Generate Shot " + (index + 1) + " MP3",
-                "voice-btn"
-            );
-
-            mp3Button.addEventListener("click", () => {
-                generateOne(index, mp3Button);
-            });
-
-            const audioArea = document.createElement("div");
-            audioArea.id = "audio-" + index;
-
-            box.appendChild(audioArea);
             result.appendChild(box);
         });
 
-        addText(
-            result,
-            "h2",
-            "✅ Total Duration: 60 Seconds"
-        );
-
         document.getElementById("allBtn").disabled = false;
         document.getElementById("zipBtn").disabled = false;
+        document.getElementById("combinedBtn").disabled = false;
 
-        setStatus("✅ Six video shots are ready!");
+        status("✅ AI script and "+currentShots.length+" scenes ready!");
 
-    } catch (error) {
-        setError(error.message);
+    } catch(e) {
+        errorText(e.message);
     } finally {
-        isGenerating = false;
-        button.disabled = false;
-        button.textContent = "🚀 Generate 6 Video Shots";
+        busy = false;
+        btn.disabled = false;
     }
 }
 
-function showAudio(blob, index) {
-    const area = document.getElementById("audio-" + index);
+function nextVideo() {
+    document.getElementById("topic").value = "";
+    document.getElementById("topic").focus();
+    status("Enter the next video topic.");
+}
 
-    if (!area) return;
+async function sendChat() {
+    const input = document.getElementById("chatMessage");
+    const message = input.value.trim();
 
-    if (audioURLs[index]) {
-        URL.revokeObjectURL(audioURLs[index]);
+    if (!message) return;
+
+    const history = document.getElementById("chatHistory");
+    add(history,"p","You: "+message,"small");
+    input.value = "";
+
+    status("AI Assistant is thinking...");
+
+    try {
+        const r = await api("/chat", {
+            message:message,
+            topic:document.getElementById("topic").value,
+            duration:document.getElementById("duration").value,
+            language:document.getElementById("language").value
+        });
+
+        const data = await r.json();
+        add(history,"div","AI: "+data.reply,"box");
+        status("AI Assistant replied.");
+    } catch(e) {
+        errorText(e.message);
     }
+}
 
-    const url = URL.createObjectURL(blob);
-    audioURLs[index] = url;
+function showAudio(blob,index,name) {
+    const area = document.getElementById("audio-"+index);
+    if (!area) return;
 
     area.innerHTML = "";
 
-    const audioBox = document.createElement("div");
-    audioBox.className = "audio-box";
-
-    addText(
-        audioBox,
-        "p",
-        "✅ Shot " + (index + 1) + " MP3 Ready",
-        "audio-title"
-    );
-
+    const url = URL.createObjectURL(blob);
     const audio = document.createElement("audio");
     audio.controls = true;
-    audio.preload = "none";
     audio.src = url;
 
-    audioBox.appendChild(audio);
+    area.appendChild(audio);
 
-    const download = document.createElement("a");
-
-    download.href = url;
-    download.download = "Shot_" + (index + 1) + ".mp3";
-    download.textContent =
-        "💾 Save Shot " + (index + 1) + " MP3";
-
-    download.className = "save-link";
-
-    audioBox.appendChild(download);
-    area.appendChild(audioBox);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.textContent = "💾 Save "+name;
+    link.className = "download";
+    area.appendChild(link);
 }
 
-async function generateOne(index, button) {
+async function generateOne(index,button) {
     const shot = currentShots[index];
-
     if (!shot) return;
 
-    const text = getVoiceText(shot);
-
-    if (!text) {
-        setError("Voice-over text is missing.");
-        return;
-    }
-
-    setError("");
     button.disabled = true;
-    button.textContent = "⏳ Creating MP3...";
+    button.textContent = "Creating MP3...";
 
     try {
-        const response = await fetch("/generate_voice", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-                text: text,
-                voice: getVoiceKey()
-            })
+        const r = await api("/generate_voice", {
+            text:voiceText(shot),
+            voice:voiceKey()
         });
 
-        await readResponse(response);
-
-        const blob = await response.blob();
-
-        showAudio(blob, index);
-
+        const blob = await r.blob();
+        showAudio(blob,index,"Shot_"+(index+1)+".mp3");
         button.textContent = "✅ MP3 Ready";
-
-    } catch (error) {
-        setError(error.message);
-        button.textContent = "❌ Try Again";
+    } catch(e) {
+        errorText(e.message);
+        button.textContent = "Try Again";
     } finally {
         button.disabled = false;
     }
 }
 
 async function generateAll() {
-    if (isGenerating || currentShots.length !== 6) {
-        return;
-    }
+    if (busy || !currentShots.length) return;
 
-    const button = document.getElementById("allBtn");
-    const zipButton = document.getElementById("zipBtn");
+    busy = true;
+    const btn = document.getElementById("allBtn");
+    btn.disabled = true;
+    document.getElementById("zipBtn").disabled = true;
 
-    isGenerating = true;
-    button.disabled = true;
-    zipButton.disabled = true;
-
-    setError("");
-    setProgress(0);
-
-    let completed = 0;
-    let failed = 0;
-
-    button.textContent = "⏳ Creating MP3 1 of 6...";
+    let done = 0;
 
     try {
-        for (let index = 0; index < 6; index++) {
-            const text = getVoiceText(currentShots[index]);
+        for (let i=0;i<currentShots.length;i++) {
+            status("Generating MP3 "+(i+1)+" of "+currentShots.length);
 
-            button.textContent =
-                "⏳ Creating MP3 " + (index + 1) + " of 6...";
+            const r = await api("/generate_voice", {
+                text:voiceText(currentShots[i]),
+                voice:voiceKey()
+            });
 
-            setStatus(
-                "Generating Shot " + (index + 1) + " of 6..."
-            );
+            const blob = await r.blob();
+            showAudio(blob,i,"Shot_"+(i+1)+".mp3");
 
-            try {
-                const response = await fetch("/generate_voice", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({
-                        text: text,
-                        voice: getVoiceKey()
-                    })
-                });
-
-                await readResponse(response);
-
-                const blob = await response.blob();
-
-                showAudio(blob, index);
-
-                completed++;
-
-            } catch (error) {
-                failed++;
-                setError(
-                    "Shot " + (index + 1) + ": " + error.message
-                );
-            }
-
-            setProgress(((index + 1) / 6) * 100);
+            done++;
+            progress(done/currentShots.length*100);
         }
 
-        if (failed === 0) {
-            setStatus(
-                "🎉 All 6 MP3 clips are ready to play and save!"
-            );
-        } else {
-            setStatus(
-                completed + " MP3 ready. " +
-                failed + " failed. Try individual generation again."
-            );
-        }
+        status("🎉 All "+done+" MP3 clips are ready!");
 
+    } catch(e) {
+        errorText(e.message);
     } finally {
-        isGenerating = false;
-        button.disabled = false;
-        zipButton.disabled = false;
+        busy = false;
+        btn.disabled = false;
+        document.getElementById("zipBtn").disabled = false;
+    }
+}
 
-        button.textContent = "🎵 Generate & Preview All 6 MP3";
+async function generateCombined() {
+    if (!currentShots.length) return;
+
+    const btn = document.getElementById("combinedBtn");
+    btn.disabled = true;
+    btn.textContent = "Creating complete voice...";
+
+    try {
+        const texts = currentShots.map(voiceText);
+
+        const r = await api("/generate_combined_voice", {
+            texts:texts,
+            voice:voiceKey()
+        });
+
+        const blob = await r.blob();
+        const url = URL.createObjectURL(blob);
+
+        const result = document.getElementById("result");
+        const box = document.createElement("div");
+        box.className = "box";
+
+        add(box,"h3","🎧 Complete Voice MP3 Ready");
+
+        const audio = document.createElement("audio");
+        audio.controls = true;
+        audio.src = url;
+        box.appendChild(audio);
+
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "Complete_Voice.mp3";
+        link.textContent = "💾 Save Complete Voice MP3";
+        link.className = "download";
+        box.appendChild(link);
+
+        result.prepend(box);
+        status("Complete voice MP3 ready!");
+
+    } catch(e) {
+        errorText(e.message);
+    } finally {
+        btn.disabled = false;
+        btn.textContent = "🎧 Generate Complete Voice MP3";
     }
 }
 
 async function downloadZip() {
-    if (isGenerating || currentShots.length !== 6) {
-        return;
-    }
+    if (!currentShots.length) return;
 
-    const button = document.getElementById("zipBtn");
-
-    button.disabled = true;
-    button.textContent = "⏳ Creating ZIP...";
-
-    setError("");
+    const btn = document.getElementById("zipBtn");
+    btn.disabled = true;
+    btn.textContent = "Creating ZIP...";
 
     try {
-        const texts = currentShots.map(
-            shot => getVoiceText(shot)
-        );
-
-        const response = await fetch("/generate_all_voice", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-                texts: texts,
-                voice: getVoiceKey()
-            })
+        const r = await api("/generate_all_voice", {
+            texts:currentShots.map(voiceText),
+            voice:voiceKey()
         });
 
-        await readResponse(response);
-
-        const blob = await response.blob();
+        const blob = await r.blob();
         const url = URL.createObjectURL(blob);
 
         const link = document.createElement("a");
-
         link.href = url;
-        link.download = "YouTube_AI_Studio_6_MP3.zip";
-
-        document.body.appendChild(link);
+        link.download = "YouTube_AI_Studio_MP3.zip";
         link.click();
-        link.remove();
 
-        setStatus("📦 ZIP download started!");
+        setTimeout(()=>URL.revokeObjectURL(url),60000);
+        status("ZIP download started!");
 
-        setTimeout(() => {
-            URL.revokeObjectURL(url);
-        }, 60000);
-
-    } catch (error) {
-        setError(error.message);
+    } catch(e) {
+        errorText(e.message);
     } finally {
-        button.disabled = false;
-        button.textContent = "📦 Download All 6 MP3 (ZIP)";
+        btn.disabled = false;
+        btn.textContent = "📦 Download All MP3 ZIP";
     }
 }
 </script>
-
 </body>
 </html>
 """
 
 
 def clean_text(value):
-    return re.sub(
-        r"\\s+",
-        " ",
-        str(value or "")
-    ).strip()
+    return re.sub(r"\s+", " ", str(value or "")).strip()
+
+
+def openai_request(messages, max_tokens=7000):
+    if not OPENAI_API_KEY:
+        raise ValueError(
+            "OpenAI API Key is not configured in Render."
+        )
+
+    payload = {
+        "model": OPENAI_MODEL,
+        "messages": messages,
+        "temperature": 0.7,
+        "max_tokens": max_tokens
+    }
+
+    req = urllib.request.Request(
+        "https://api.openai.com/v1/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + OPENAI_API_KEY
+        },
+        method="POST"
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=120) as response:
+            result = json.loads(response.read().decode("utf-8"))
+
+        return result["choices"][0]["message"]["content"]
+
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", errors="ignore")
+        app.logger.error("OpenAI API error: %s", detail[:1000])
+        raise ValueError(
+            "AI API request failed. Check API key, billing and model settings."
+        )
+
+
+def extract_json(text):
+    text = text.strip()
+    text = re.sub(r"^```(?:json)?", "", text)
+    text = re.sub(r"```$", "", text)
+    start = text.find("{")
+    end = text.rfind("}")
+
+    if start < 0 or end < start:
+        raise ValueError("AI did not return valid JSON.")
+
+    return json.loads(text[start:end+1])
+
+
+def validate_voice(data):
+    key = clean_text(data.get("voice") or "hi_male")
+    if key not in VOICES:
+        raise ValueError("Unsupported voice selection.")
+    return key
+
+
+def validate_script(text):
+    text = clean_text(text)
+    if not text:
+        raise ValueError("Voice-over script is empty.")
+    if len(text) > 5000:
+        raise ValueError("Each voice script must be under 5000 characters.")
+    return text
 
 
 async def make_audio(text, voice):
-    communicate = edge_tts.Communicate(
-        text,
-        voice
-    )
-
+    communicate = edge_tts.Communicate(text, voice)
     audio = io.BytesIO()
 
     async for chunk in communicate.stream():
@@ -813,46 +698,13 @@ async def make_audio(text, voice):
     result = audio.getvalue()
 
     if not result:
-        raise ValueError(
-            "Voice service returned empty audio."
-        )
+        raise ValueError("Voice service returned empty audio.")
 
     return result
 
 
 def create_audio(text, voice):
-    return asyncio.run(
-        make_audio(text, voice)
-    )
-
-
-def validate_voice(data):
-    voice_key = str(
-        data.get("voice") or "en_male"
-    ).strip()
-
-    if voice_key not in VOICES:
-        raise ValueError(
-            "Selected voice is not supported."
-        )
-
-    return voice_key
-
-
-def validate_script(text):
-    text = clean_text(text)
-
-    if not text:
-        raise ValueError(
-            "Please enter a voice-over script."
-        )
-
-    if len(text) > 5000:
-        raise ValueError(
-            "Script is too long. Maximum 5000 characters."
-        )
-
-    return text
+    return asyncio.run(make_audio(text, voice))
 
 
 @app.route("/")
@@ -864,169 +716,183 @@ def home():
 def generate():
     data = request.get_json(silent=True) or {}
 
-    topic = clean_text(
-        data.get("topic")
-    )
+    topic = clean_text(data.get("topic"))
+    duration = clean_text(data.get("duration") or "1")
+    language = clean_text(data.get("language") or "hi")
+    channel = clean_text(data.get("channel") or "My Channel")
+    video_format = clean_text(data.get("format") or "9:16")
 
     if not topic:
-        return jsonify({
-            "error": "Please enter a video topic."
-        }), 400
+        return jsonify({"error": "Please enter a video topic."}), 400
 
     if len(topic) > 250:
-        return jsonify({
-            "error": "Topic must be under 250 characters."
-        }), 400
+        return jsonify({"error": "Topic is too long."}), 400
 
-    scenes = [
-        {
-            "title": "Shot 1 - Cinematic Opening",
-            "visual": (
-                "A beautiful wide establishing shot of "
-                + topic +
-                ". Show the environment and atmosphere."
-            ),
-            "voice": (
-                "Every great story begins with a beautiful moment. "
-                "Welcome to an unforgettable journey through "
-                + topic + "."
-            ),
-            "voice_hi": (
-                "हर खूबसूरत कहानी की शुरुआत एक खास पल से होती है। "
-                + topic +
-                " के इस यादगार सफर में आपका स्वागत है।"
-            ),
-            "camera": (
-                "Slow aerial drone movement towards the main subject."
-            )
-        },
-        {
-            "title": "Shot 2 - Beautiful Details",
-            "visual": (
-                "Show close-up details, natural surroundings and "
-                "interesting elements connected with "
-                + topic + "."
-            ),
-            "voice": (
-                "Look closely, and you will discover details that "
-                "make this story truly special."
-            ),
-            "voice_hi": (
-                "ध्यान से देखिए, यहाँ की छोटी-छोटी चीजें "
-                "इस कहानी को बेहद खास बनाती हैं।"
-            ),
-            "camera": (
-                "Smooth tracking shots and cinematic close-ups."
-            )
-        },
-        {
-            "title": "Shot 3 - Main Story",
-            "visual": (
-                "Show the main activities, people and important "
-                "moments connected with "
-                + topic + "."
-            ),
-            "voice": (
-                "This is where the real story comes alive, "
-                "with meaningful moments and unforgettable experiences."
-            ),
-            "voice_hi": (
-                "यहीं से असली कहानी शुरू होती है, "
-                "खास पलों और यादगार अनुभवों के साथ।"
-            ),
-            "camera": (
-                "Medium shots and natural camera tracking."
-            )
-        },
-        {
-            "title": "Shot 4 - Hard Work and Action",
-            "visual": (
-                "Show dedication, hard work and meaningful action "
-                "related to " + topic + "."
-            ),
-            "voice": (
-                "Behind every beautiful achievement, there is "
-                "dedication, patience and hard work."
-            ),
-            "voice_hi": (
-                "हर खूबसूरत उपलब्धि के पीछे मेहनत, "
-                "लगन और धैर्य की एक कहानी होती है।"
-            ),
-            "camera": (
-                "Cinematic side tracking and detailed action shots."
-            )
-        },
-        {
-            "title": "Shot 5 - Emotional Golden Moment",
-            "visual": (
-                "Create an emotional scene about "
-                + topic +
-                " with warm golden-hour lighting."
-            ),
-            "voice": (
-                "Some moments cannot be explained in words. "
-                "They become beautiful memories forever."
-            ),
-            "voice_hi": (
-                "कुछ पल ऐसे होते हैं जिन्हें शब्दों में "
-                "बयान नहीं किया जा सकता। वे हमेशा याद रहते हैं।"
-            ),
-            "camera": (
-                "Slow cinematic push-in and warm lighting."
-            )
-        },
-        {
-            "title": "Shot 6 - Grand Cinematic Ending",
-            "visual": (
-                "Create a stunning final wide shot of "
-                + topic +
-                " with a memorable cinematic composition."
-            ),
-            "voice": (
-                "Every journey has a story, and every story "
-                "leaves behind a beautiful memory."
-            ),
-            "voice_hi": (
-                "हर सफर की अपनी एक कहानी होती है, "
-                "और हर कहानी एक खूबसूरत याद छोड़ जाती है।"
-            ),
-            "camera": (
-                "Smooth drone pull-back and cinematic fade-out."
-            )
-        }
-    ]
+    if duration not in DURATIONS:
+        return jsonify({"error": "Select a valid duration."}), 400
 
-    shots = []
+    if language not in ("hi", "en"):
+        return jsonify({"error": "Unsupported language."}), 400
 
-    for scene in scenes:
-        prompt = (
-            "Create a professional ultra-realistic cinematic 4K video. "
-            "Aspect ratio 9:16 vertical. Duration exactly 10 seconds. "
-            "Main subject: " + topic + ". "
-            "Scene description: " + scene["visual"] + " "
-            "Camera direction: " + scene["camera"] + " "
-            "Lighting: realistic natural cinematic lighting. "
-            "Use detailed textures, realistic movement, natural colors "
-            "and professional composition. Avoid distorted objects."
+    if video_format not in ("9:16", "16:9"):
+        return jsonify({"error": "Unsupported video format."}), 400
+
+    settings = DURATIONS[duration]
+    shot_count = settings["shots"]
+    seconds = settings["seconds"]
+
+    language_name = "Hindi" if language == "hi" else "English"
+
+    system_prompt = """
+You are a professional YouTube video scriptwriter and scene planner.
+Return ONLY valid JSON.
+Create original, meaningful and non-repetitive narration.
+Every scene must have a useful visual description and video prompt.
+Keep narration appropriate for approximately 10 seconds of natural speech.
+Do not repeat the same sentence to fill time.
+"""
+
+    user_prompt = f"""
+Create a complete {duration}-minute YouTube video plan.
+
+Topic: {topic}
+Channel name: {channel}
+Language: {language_name}
+Format: {video_format}
+Total duration: {seconds} seconds.
+Number of scenes: exactly {shot_count}.
+Each scene target: approximately 10 seconds.
+
+Return JSON in this exact structure:
+{{
+  "shots": [
+    {{
+      "title": "Scene title",
+      "visual": "Detailed visual description",
+      "voice": "English narration",
+      "voice_hi": "Hindi narration",
+      "prompt": "Detailed cinematic video generation prompt"
+    }}
+  ]
+}}
+
+Rules:
+- Return exactly {shot_count} scenes.
+- Give each scene a different purpose.
+- Create a beginning, middle and satisfying ending.
+- Make the narration relevant to the topic.
+- Include channel name and a natural subscribe reminder in the ending.
+- Video prompts should specify {video_format}, cinematic realistic visuals,
+  camera movement, lighting and scene continuity.
+- Do not claim a finished video file has been rendered.
+"""
+
+    try:
+        answer = openai_request(
+            [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt}
+            ],
+            max_tokens=16000
         )
 
-        shots.append({
-            "title": scene["title"],
-            "duration": "10 Seconds",
-            "visual": scene["visual"],
-            "voice": scene["voice"],
-            "voice_hi": scene["voice_hi"],
-            "prompt": prompt
+        result = extract_json(answer)
+        shots = result.get("shots", [])
+
+        if not isinstance(shots, list) or len(shots) != shot_count:
+            raise ValueError(
+                "AI returned an incorrect number of scenes. Please try again."
+            )
+
+        cleaned_shots = []
+
+        for index, shot in enumerate(shots, start=1):
+            if not isinstance(shot, dict):
+                raise ValueError("Invalid scene returned by AI.")
+
+            voice = clean_text(shot.get("voice"))
+            voice_hi = clean_text(shot.get("voice_hi"))
+            visual = clean_text(shot.get("visual"))
+            prompt = clean_text(shot.get("prompt"))
+            title = clean_text(shot.get("title"))
+
+            if not voice or not voice_hi or not visual or not prompt:
+                raise ValueError("AI returned an incomplete scene.")
+
+            cleaned_shots.append({
+                "title": title or "Scene " + str(index),
+                "duration": "Approximately 10 Seconds",
+                "visual": visual,
+                "voice": voice,
+                "voice_hi": voice_hi,
+                "prompt": prompt
+            })
+
+        return jsonify({
+            "success": True,
+            "topic": topic,
+            "total_duration": duration + " Minutes",
+            "total_seconds": seconds,
+            "shots": cleaned_shots,
+            "video_rendered": False,
+            "message": "Script and video prompts are ready."
         })
 
-    return jsonify({
-        "success": True,
-        "topic": topic,
-        "total_duration": "60 Seconds",
-        "format": "Vertical 9:16",
-        "quality": "Cinematic 4K",
-        "shots": shots
-    })
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+    except Exception:
+        app.logger.exception("Script generation failed")
+        return jsonify({
+            "error": "AI script generation failed. Please try again."
+        }), 500
+
+
+@app.route("/chat", methods=["POST"])
+def chat():
+    data = request.get_json(silent=True) or {}
+
+    message = clean_text(data.get("message"))
+    topic = clean_text(data.get("topic"))
+    duration = clean_text(data.get("duration") or "1")
+    language = clean_text(data.get("language") or "hi")
+
+    if not message:
+        return jsonify({"error": "Please enter a message."}), 400
+
+    if len(message) > 3000:
+        return jsonify({"error": "Message is too long."}), 400
+
+    try:
+        answer = openai_request([
+            {
+                "role": "system",
+                "content": (
+                    "You are the helpful AI Assistant inside YouTube AI Studio. "
+                    "Help with video ideas, scripts, scenes, titles, descriptions, "
+                    "voiceovers and creator workflows. Be clear and practical. "
+                    "Do not claim that you have generated an actual video file."
+                )
+            },
+            {
+                "role": "user",
+                "content": (
+                    "Current topic: " + topic +
+                    ". Duration: " + duration +
+                    " minutes. Language: " + language +
+                    ". User message: " + message
+                )
+            }
+        ], max_tokens=2000)
+
+        return jsonify({"success": True, "reply": answer})
+
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+    except Exception:
+        app.logger.exception("Chat failed")
+        return jsonify({"error": "AI chat failed. Please try again."}), 500
 
 
 @app.route("/generate_voice", methods=["POST"])
@@ -1034,16 +900,10 @@ def generate_voice():
     data = request.get_json(silent=True) or {}
 
     try:
-        text = validate_script(
-            data.get("text")
-        )
-
+        text = validate_script(data.get("text"))
         voice_key = validate_voice(data)
 
-        audio_data = create_audio(
-            text,
-            VOICES[voice_key]
-        )
+        audio_data = create_audio(text, VOICES[voice_key])
 
         return send_file(
             io.BytesIO(audio_data),
@@ -1052,60 +912,69 @@ def generate_voice():
             download_name="YouTube_Voice.mp3"
         )
 
-    except ValueError as error:
-        return jsonify({
-            "error": str(error)
-        }), 400
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
 
     except Exception:
-        app.logger.exception(
-            "Voice generation failed"
+        app.logger.exception("Voice generation failed")
+        return jsonify({"error": "Voice generation failed."}), 500
+
+
+@app.route("/generate_combined_voice", methods=["POST"])
+def generate_combined_voice():
+    data = request.get_json(silent=True) or {}
+
+    try:
+        texts = data.get("texts")
+        voice_key = validate_voice(data)
+
+        if not isinstance(texts, list) or not texts or len(texts) > 60:
+            raise ValueError("Invalid scene list.")
+
+        cleaned = [validate_script(t) for t in texts]
+        combined = " ".join(cleaned)
+
+        if len(combined) > 20000:
+            raise ValueError("Combined script is too long.")
+
+        audio_data = create_audio(combined, VOICES[voice_key])
+
+        return send_file(
+            io.BytesIO(audio_data),
+            mimetype="audio/mpeg",
+            as_attachment=True,
+            download_name="Complete_Voice.mp3"
         )
 
-        return jsonify({
-            "error": (
-                "Voice generation failed. "
-                "Please try again."
-            )
-        }), 500
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+    except Exception:
+        app.logger.exception("Combined voice failed")
+        return jsonify({"error": "Combined voice generation failed."}), 500
 
 
 @app.route("/generate_all_voice", methods=["POST"])
 def generate_all_voice():
     data = request.get_json(silent=True) or {}
 
-    texts = data.get("texts")
-
     try:
+        texts = data.get("texts")
         voice_key = validate_voice(data)
 
-        if not isinstance(texts, list) or len(texts) != 6:
-            raise ValueError(
-                "Exactly 6 voice-over scripts are required."
-            )
+        if not isinstance(texts, list) or not texts or len(texts) > 60:
+            raise ValueError("Invalid scene list.")
 
-        cleaned = [
-            validate_script(item)
-            for item in texts
-        ]
+        cleaned = [validate_script(t) for t in texts]
 
         zip_buffer = io.BytesIO()
 
         with zipfile.ZipFile(
-            zip_buffer,
-            "w",
-            zipfile.ZIP_DEFLATED
+            zip_buffer, "w", zipfile.ZIP_DEFLATED
         ) as archive:
 
-            for index, script in enumerate(
-                cleaned,
-                start=1
-            ):
-                audio_data = create_audio(
-                    script,
-                    VOICES[voice_key]
-                )
-
+            for index, script in enumerate(cleaned, start=1):
+                audio_data = create_audio(script, VOICES[voice_key])
                 archive.writestr(
                     "Shot_" + str(index) + ".mp3",
                     audio_data
@@ -1117,25 +986,15 @@ def generate_all_voice():
             zip_buffer,
             mimetype="application/zip",
             as_attachment=True,
-            download_name="YouTube_AI_Studio_6_MP3.zip"
+            download_name="YouTube_AI_Studio_MP3.zip"
         )
 
-    except ValueError as error:
-        return jsonify({
-            "error": str(error)
-        }), 400
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
 
     except Exception:
-        app.logger.exception(
-            "All voice generation failed"
-        )
-
-        return jsonify({
-            "error": (
-                "Could not generate all MP3 files. "
-                "Please try again."
-            )
-        }), 500
+        app.logger.exception("ZIP generation failed")
+        return jsonify({"error": "Could not create MP3 ZIP."}), 500
 
 
 @app.route("/health")
@@ -1143,39 +1002,36 @@ def health():
     return jsonify({
         "status": "online",
         "app": "YouTube AI Studio",
-        "video_generation": "enabled",
+        "ai_assistant": bool(OPENAI_API_KEY),
+        "script_generation": bool(OPENAI_API_KEY),
         "voice_generation": "enabled",
         "individual_mp3": "enabled",
-        "audio_preview": "enabled",
+        "combined_mp3": "enabled",
         "zip_download": "enabled",
-        "supported_voices": list(VOICES.keys())
+        "supported_durations": list(DURATIONS.keys()),
+        "supported_voices": list(VOICES.keys()),
+        "actual_video_rendering": "not configured"
     })
 
 
 @app.errorhandler(413)
 def file_too_large(error):
-    return jsonify({
-        "error": "Request is too large."
-    }), 413
+    return jsonify({"error": "Request is too large."}), 413
 
 
 @app.errorhandler(404)
 def not_found(error):
-    return jsonify({
-        "error": "Requested page was not found."
-    }), 404
+    return jsonify({"error": "Page not found."}), 404
 
 
 @app.errorhandler(500)
 def internal_error(error):
-    return jsonify({
-        "error": "Internal server error. Please try again."
-    }), 500
+    return jsonify({"error": "Internal server error."}), 500
 
 
 if __name__ == "__main__":
     app.run(
         host="0.0.0.0",
-        port=10000,
+        port=int(os.environ.get("PORT", 10000)),
         debug=False
     )
