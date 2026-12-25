@@ -1831,3 +1831,1499 @@ def get_engine_status():
 # END OF PART 2
 # NEXT: PART 3 - DASHBOARD + API + BACKUP + DEPLOYMENT
 # ============================================================
+# ============================================================
+# YOUTUBE AI STUDIO MASTER BACKUP PRO
+# PART 3 OF 3
+# DASHBOARD + API + BACKUP + DEPLOYMENT
+# ============================================================
+
+
+# ============================================================
+# 38. DASHBOARD HTML
+# ============================================================
+
+DASHBOARD_HTML = r"""
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>YouTube AI Studio PRO</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 0;
+    background: #101827;
+    color: #ffffff;
+    font-family: Arial, sans-serif;
+}
+
+header {
+    background: #17243a;
+    padding: 20px;
+    text-align: center;
+    border-bottom: 2px solid #30415d;
+}
+
+header h1 {
+    margin: 0;
+    font-size: 25px;
+}
+
+header p {
+    color: #b8c6dc;
+    margin-bottom: 0;
+}
+
+.container {
+    max-width: 1100px;
+    margin: auto;
+    padding: 18px;
+}
+
+.card {
+    background: #1b2a41;
+    border: 1px solid #344761;
+    border-radius: 12px;
+    padding: 18px;
+    margin-bottom: 18px;
+}
+
+.card h2 {
+    margin-top: 0;
+    color: #65c8ff;
+}
+
+input, select, textarea {
+    width: 100%;
+    padding: 12px;
+    margin: 7px 0 14px;
+    border: 1px solid #50627c;
+    border-radius: 7px;
+    background: #101827;
+    color: white;
+}
+
+textarea {
+    min-height: 120px;
+    resize: vertical;
+}
+
+button {
+    background: #1685e5;
+    border: none;
+    padding: 12px 17px;
+    border-radius: 7px;
+    color: white;
+    font-weight: bold;
+    cursor: pointer;
+    margin: 4px 2px;
+}
+
+button:hover {
+    background: #0866bb;
+}
+
+button.danger {
+    background: #c33b48;
+}
+
+button.secondary {
+    background: #52647d;
+}
+
+.project {
+    padding: 12px;
+    margin: 9px 0;
+    background: #263953;
+    border-radius: 8px;
+}
+
+.status {
+    color: #82e6a5;
+    font-size: 13px;
+}
+
+.result {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: #101827;
+    padding: 12px;
+    border-radius: 7px;
+    margin-top: 10px;
+}
+
+.small {
+    color: #b8c6dc;
+    font-size: 13px;
+}
+
+.grid {
+    display: grid;
+    grid-template-columns: repeat(
+        auto-fit,
+        minmax(220px, 1fr)
+    );
+    gap: 12px;
+}
+
+.hidden {
+    display: none;
+}
+
+footer {
+    text-align: center;
+    padding: 25px;
+    color: #9aabc1;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+    <h1>🎬 YouTube AI Studio PRO</h1>
+    <p>Script • Scenes • Voice • Audio • Video • Export</p>
+</header>
+
+<div class="container">
+
+    <div class="card">
+        <h2>📊 Studio Dashboard</h2>
+        <div id="systemInfo" class="small">
+            Loading system information...
+        </div>
+        <button onclick="refreshDashboard()">
+            Refresh Dashboard
+        </button>
+    </div>
+
+    <div class="card">
+        <h2>🚀 Create New Project</h2>
+
+        <label>Project Name</label>
+        <input id="projectName"
+               placeholder="My YouTube Project">
+
+        <label>Video Topic</label>
+        <textarea id="topic"
+                  placeholder="Enter your video topic"></textarea>
+
+        <div class="grid">
+            <div>
+                <label>Language</label>
+                <select id="language">
+                    <option>Hindi</option>
+                    <option>English</option>
+                    <option>Punjabi</option>
+                    <option>Bengali</option>
+                    <option>Tamil</option>
+                    <option>Telugu</option>
+                    <option>Marathi</option>
+                </select>
+            </div>
+
+            <div>
+                <label>Duration</label>
+                <select id="duration">
+                    <option>1 Minute</option>
+                    <option>3 Minutes</option>
+                    <option>5 Minutes</option>
+                    <option>10 Minutes</option>
+                </select>
+            </div>
+
+            <div>
+                <label>Voice</label>
+                <select id="voice">
+                    <option>Hindi Male</option>
+                    <option>Hindi Female</option>
+                    <option>English Male</option>
+                    <option>English Female</option>
+                    <option>British Male</option>
+                    <option>British Female</option>
+                </select>
+            </div>
+        </div>
+
+        <button onclick="createProject()">
+            Create Project
+        </button>
+
+        <div id="createResult" class="result hidden"></div>
+    </div>
+
+    <div class="card">
+        <h2>📁 Your Projects</h2>
+        <button onclick="loadProjects()">
+            Load Projects
+        </button>
+        <div id="projects"></div>
+    </div>
+
+    <div class="card">
+        <h2>✍️ Script Generator</h2>
+
+        <input id="scriptProjectId"
+               placeholder="Project ID">
+
+        <button onclick="generateScript()">
+            Generate Script
+        </button>
+
+        <div id="scriptResult" class="result hidden"></div>
+    </div>
+
+    <div class="card">
+        <h2>🎞️ Scene Generator</h2>
+
+        <input id="sceneProjectId"
+               placeholder="Project ID">
+
+        <button onclick="generateScenes()">
+            Generate Scenes
+        </button>
+
+        <div id="sceneResult" class="result hidden"></div>
+    </div>
+
+    <div class="card">
+        <h2>🎤 Voice & Audio Generator</h2>
+
+        <input id="audioProjectId"
+               placeholder="Project ID">
+
+        <select id="audioVoice">
+            <option>Hindi Male</option>
+            <option>Hindi Female</option>
+            <option>English Male</option>
+            <option>English Female</option>
+            <option>British Male</option>
+            <option>British Female</option>
+        </select>
+
+        <button onclick="generateAudio()">
+            Generate Scene Audio
+        </button>
+
+        <button class="secondary"
+                onclick="downloadAudio()">
+            Download Audio ZIP
+        </button>
+
+        <div id="audioResult" class="result hidden"></div>
+    </div>
+
+    <div class="card">
+        <h2>📤 Upload Video Clips</h2>
+
+        <input id="uploadProjectId"
+               placeholder="Project ID">
+
+        <input id="videoFiles"
+               type="file"
+               accept="video/*"
+               multiple>
+
+        <button onclick="uploadVideos()">
+            Upload Selected Clips
+        </button>
+
+        <div id="uploadResult" class="result hidden"></div>
+    </div>
+
+    <div class="card">
+        <h2>🎬 Final Video Export</h2>
+
+        <input id="mergeProjectId"
+               placeholder="Project ID">
+
+        <button onclick="mergeVideos()">
+            Merge Uploaded Clips
+        </button>
+
+        <div id="mergeResult" class="result hidden"></div>
+    </div>
+
+    <div class="card">
+        <h2>💾 Project Backup</h2>
+
+        <input id="backupProjectId"
+               placeholder="Project ID">
+
+        <button onclick="downloadBackup()">
+            Download Project Backup ZIP
+        </button>
+
+        <div id="backupResult" class="result hidden"></div>
+    </div>
+
+</div>
+
+<footer>
+    YouTube AI Studio PRO - Master Backup Edition
+</footer>
+
+<script>
+
+async function api(url, options = {}) {
+    const response = await fetch(url, options);
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Request failed");
+    }
+
+    return data;
+}
+
+function showResult(id, text) {
+    const element = document.getElementById(id);
+    element.classList.remove("hidden");
+    element.textContent = text;
+}
+
+async function refreshDashboard() {
+    try {
+        const data = await api("/api/system");
+
+        document.getElementById("systemInfo").textContent =
+            JSON.stringify(data.data, null, 2);
+
+    } catch (error) {
+        document.getElementById("systemInfo").textContent =
+            error.message;
+    }
+}
+
+async function createProject() {
+    try {
+        const payload = {
+            name: document.getElementById("projectName").value,
+            topic: document.getElementById("topic").value,
+            language: document.getElementById("language").value,
+            duration: document.getElementById("duration").value,
+            voice: document.getElementById("voice").value
+        };
+
+        const data = await api("/api/projects", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify(payload)
+        });
+
+        const project = data.data;
+
+        showResult(
+            "createResult",
+            "Project created!\nProject ID: " + project.id
+        );
+
+        document.getElementById("scriptProjectId").value =
+            project.id;
+
+        document.getElementById("sceneProjectId").value =
+            project.id;
+
+        document.getElementById("audioProjectId").value =
+            project.id;
+
+        document.getElementById("uploadProjectId").value =
+            project.id;
+
+        document.getElementById("mergeProjectId").value =
+            project.id;
+
+        document.getElementById("backupProjectId").value =
+            project.id;
+
+        loadProjects();
+
+    } catch (error) {
+        showResult("createResult", error.message);
+    }
+}
+
+async function loadProjects() {
+    try {
+        const data = await api("/api/projects");
+
+        const container = document.getElementById("projects");
+        container.innerHTML = "";
+
+        data.data.forEach(project => {
+            const item = document.createElement("div");
+            item.className = "project";
+
+            const title = document.createElement("strong");
+            title.textContent = project.name;
+
+            const details = document.createElement("p");
+            details.textContent =
+                "ID: " + project.id +
+                " | Status: " + project.status;
+
+            const button = document.createElement("button");
+            button.textContent = "Use Project";
+
+            button.onclick = () => {
+                [
+                    "scriptProjectId",
+                    "sceneProjectId",
+                    "audioProjectId",
+                    "uploadProjectId",
+                    "mergeProjectId",
+                    "backupProjectId"
+                ].forEach(id => {
+                    document.getElementById(id).value =
+                        project.id;
+                });
+            };
+
+            item.appendChild(title);
+            item.appendChild(details);
+            item.appendChild(button);
+
+            container.appendChild(item);
+        });
+
+    } catch (error) {
+        document.getElementById("projects").textContent =
+            error.message;
+    }
+}
+
+async function generateScript() {
+    try {
+        const id =
+            document.getElementById("scriptProjectId").value;
+
+        const data = await api(
+            "/api/projects/" + encodeURIComponent(id) +
+            "/generate-script",
+            { method: "POST" }
+        );
+
+        showResult(
+            "scriptResult",
+            data.data.script
+        );
+
+    } catch (error) {
+        showResult("scriptResult", error.message);
+    }
+}
+
+async function generateScenes() {
+    try {
+        const id =
+            document.getElementById("sceneProjectId").value;
+
+        const data = await api(
+            "/api/projects/" + encodeURIComponent(id) +
+            "/generate-scenes",
+            { method: "POST" }
+        );
+
+        showResult(
+            "sceneResult",
+            JSON.stringify(data.data, null, 2)
+        );
+
+    } catch (error) {
+        showResult("sceneResult", error.message);
+    }
+}
+
+async function generateAudio() {
+    try {
+        const id =
+            document.getElementById("audioProjectId").value;
+
+        const voice =
+            document.getElementById("audioVoice").value;
+
+        const data = await api(
+            "/api/projects/" + encodeURIComponent(id) +
+            "/generate-audio",
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ voice })
+            }
+        );
+
+        showResult(
+            "audioResult",
+            JSON.stringify(data.data, null, 2)
+        );
+
+    } catch (error) {
+        showResult("audioResult", error.message);
+    }
+}
+
+function downloadAudio() {
+    const id =
+        document.getElementById("audioProjectId").value;
+
+    window.location.href =
+        "/api/projects/" + encodeURIComponent(id) +
+        "/audio.zip";
+}
+
+async function uploadVideos() {
+    try {
+        const id =
+            document.getElementById("uploadProjectId").value;
+
+        const files =
+            document.getElementById("videoFiles").files;
+
+        if (!files.length) {
+            throw new Error("Select video clips first.");
+        }
+
+        const form = new FormData();
+
+        for (const file of files) {
+            form.append("videos", file);
+        }
+
+        const data = await api(
+            "/api/projects/" + encodeURIComponent(id) +
+            "/upload-videos",
+            {
+                method: "POST",
+                body: form
+            }
+        );
+
+        showResult(
+            "uploadResult",
+            JSON.stringify(data.data, null, 2)
+        );
+
+    } catch (error) {
+        showResult("uploadResult", error.message);
+    }
+}
+
+async function mergeVideos() {
+    try {
+        const id =
+            document.getElementById("mergeProjectId").value;
+
+        const data = await api(
+            "/api/projects/" + encodeURIComponent(id) +
+            "/merge-videos",
+            { method: "POST" }
+        );
+
+        showResult(
+            "mergeResult",
+            JSON.stringify(data.data, null, 2)
+        );
+
+    } catch (error) {
+        showResult("mergeResult", error.message);
+    }
+}
+
+function downloadBackup() {
+    const id =
+        document.getElementById("backupProjectId").value;
+
+    window.location.href =
+        "/api/projects/" + encodeURIComponent(id) +
+        "/backup.zip";
+}
+
+refreshDashboard();
+loadProjects();
+
+</script>
+
+</body>
+</html>
+"""
+
+
+# ============================================================
+# 39. DASHBOARD ROUTE
+# ============================================================
+
+@app.route("/", methods=["GET"])
+def home():
+    return render_template_string(DASHBOARD_HTML)
+
+
+# ============================================================
+# 40. HEALTH CHECK
+# ============================================================
+
+@app.route("/health", methods=["GET"])
+def health_check():
+    return jsonify({
+        "success": True,
+        "application": APP_NAME,
+        "version": APP_VERSION,
+        "status": "running",
+        "time": current_time()
+    })
+
+
+# ============================================================
+# 41. SYSTEM INFORMATION API
+# ============================================================
+
+@app.route("/api/system", methods=["GET"])
+def system_information():
+    info = get_system_info()
+
+    info["engines"] = get_engine_status()
+
+    return success_response(info)
+
+
+# ============================================================
+# 42. PROJECT LIST API
+# ============================================================
+
+@app.route("/api/projects", methods=["GET"])
+def api_list_projects():
+    return success_response(
+        list_projects()
+    )
+
+
+# ============================================================
+# 43. CREATE PROJECT API
+# ============================================================
+
+@app.route("/api/projects", methods=["POST"])
+def api_create_project():
+    data = request.get_json(
+        silent=True
+    ) or {}
+
+    try:
+        project = create_project(
+            name=data.get("name", ""),
+            topic=data.get("topic", ""),
+            language=data.get("language", "Hindi"),
+            duration=data.get("duration", "1 Minute"),
+            voice=data.get("voice", "Hindi Male")
+        )
+
+        return success_response(
+            project,
+            "Project created successfully."
+        )
+
+    except Exception as error:
+        logger.exception("Project creation failed.")
+        return error_response(str(error), 500)
+
+
+# ============================================================
+# 44. GET SINGLE PROJECT API
+# ============================================================
+
+@app.route(
+    "/api/projects/<project_id>",
+    methods=["GET"]
+)
+def api_get_project(project_id):
+    project = get_project(project_id)
+
+    if not project:
+        return error_response(
+            "Project not found.",
+            404
+        )
+
+    return success_response(project)
+
+
+# ============================================================
+# 45. UPDATE PROJECT API
+# ============================================================
+
+@app.route(
+    "/api/projects/<project_id>",
+    methods=["PUT"]
+)
+def api_update_project(project_id):
+    if not get_project(project_id):
+        return error_response(
+            "Project not found.",
+            404
+        )
+
+    data = request.get_json(
+        silent=True
+    ) or {}
+
+    updated = update_project(
+        project_id,
+        data
+    )
+
+    if not updated:
+        return error_response(
+            "No valid project fields supplied."
+        )
+
+    return success_response(
+        get_project(project_id),
+        "Project updated."
+    )
+
+
+# ============================================================
+# 46. DELETE PROJECT API
+# ============================================================
+
+@app.route(
+    "/api/projects/<project_id>",
+    methods=["DELETE"]
+)
+def api_delete_project(project_id):
+    deleted = delete_project(project_id)
+
+    if not deleted:
+        return error_response(
+            "Project not found.",
+            404
+        )
+
+    return success_response(
+        {},
+        "Project deleted."
+    )
+
+
+# ============================================================
+# 47. GENERATE SCRIPT API
+# ============================================================
+
+@app.route(
+    "/api/projects/<project_id>/generate-script",
+    methods=["POST"]
+)
+def api_generate_script(project_id):
+    project = get_project(project_id)
+
+    if not project:
+        return error_response(
+            "Project not found.",
+            404
+        )
+
+    try:
+        result = generate_script(
+            project["topic"],
+            project["language"],
+            project["duration"]
+        )
+
+        save_project_script(
+            project_id,
+            result
+        )
+
+        update_project_status(
+            project_id,
+            "script_ready"
+        )
+
+        return success_response(
+            result,
+            "Script generated."
+        )
+
+    except Exception as error:
+        logger.exception("Script generation failed.")
+        return error_response(str(error), 500)
+
+
+# ============================================================
+# 48. GENERATE SCENES API
+# ============================================================
+
+@app.route(
+    "/api/projects/<project_id>/generate-scenes",
+    methods=["POST"]
+)
+def api_generate_scenes(project_id):
+    project = get_project(project_id)
+
+    if not project:
+        return error_response(
+            "Project not found.",
+            404
+        )
+
+    script_data = get_project_script(project_id)
+
+    if not script_data:
+        script_data = generate_script(
+            project["topic"],
+            project["language"],
+            project["duration"]
+        )
+
+        save_project_script(
+            project_id,
+            script_data
+        )
+
+    scenes = split_script_into_scenes(
+        script_data["script"]
+    )
+
+    count = save_project_scenes(
+        project_id,
+        scenes
+    )
+
+    return success_response({
+        "scene_count": count,
+        "scenes": get_project_scenes(project_id)
+    })
+
+
+# ============================================================
+# 49. GET SCENES API
+# ============================================================
+
+@app.route(
+    "/api/projects/<project_id>/scenes",
+    methods=["GET"]
+)
+def api_get_scenes(project_id):
+    if not get_project(project_id):
+        return error_response(
+            "Project not found.",
+            404
+        )
+
+    return success_response(
+        get_project_scenes(project_id)
+    )
+
+
+# ============================================================
+# 50. UPDATE SCENE API
+# ============================================================
+
+@app.route(
+    "/api/scenes/<int:scene_id>",
+    methods=["PUT"]
+)
+def api_update_scene(scene_id):
+    data = request.get_json(
+        silent=True
+    ) or {}
+
+    updated = update_scene(
+        scene_id,
+        data
+    )
+
+    if not updated:
+        return error_response(
+            "Scene not found or no valid fields."
+        )
+
+    return success_response(
+        {"scene_id": scene_id},
+        "Scene updated."
+    )
+
+
+# ============================================================
+# 51. GENERATE AUDIO API
+# ============================================================
+
+@app.route(
+    "/api/projects/<project_id>/generate-audio",
+    methods=["POST"]
+)
+def api_generate_audio(project_id):
+    if not get_project(project_id):
+        return error_response(
+            "Project not found.",
+            404
+        )
+
+    if not EDGE_TTS_AVAILABLE:
+        return error_response(
+            "Edge TTS is not installed on server.",
+            503
+        )
+
+    data = request.get_json(
+        silent=True
+    ) or {}
+
+    voice = data.get(
+        "voice",
+        "Hindi Male"
+    )
+
+    try:
+        generated = asyncio.run(
+            generate_all_scene_audio(
+                project_id,
+                voice
+            )
+        )
+
+        return success_response({
+            "generated_count": len(generated),
+            "files": generated
+        })
+
+    except Exception as error:
+        logger.exception("Audio API failed.")
+        return error_response(str(error), 500)
+
+
+# ============================================================
+# 52. AUDIO ZIP DOWNLOAD API
+# ============================================================
+
+@app.route(
+    "/api/projects/<project_id>/audio.zip",
+    methods=["GET"]
+)
+def api_audio_zip(project_id):
+    try:
+        zip_path = create_audio_zip(
+            project_id
+        )
+
+        return send_file(
+            zip_path,
+            as_attachment=True,
+            download_name="project_audio.zip"
+        )
+
+    except Exception as error:
+        return error_response(str(error), 404)
+
+
+# ============================================================
+# 53. VIDEO UPLOAD API
+# ============================================================
+
+@app.route(
+    "/api/projects/<project_id>/upload-videos",
+    methods=["POST"]
+)
+def api_upload_videos(project_id):
+    if not get_project(project_id):
+        return error_response(
+            "Project not found.",
+            404
+        )
+
+    files = request.files.getlist("videos")
+
+    if not files:
+        return error_response(
+            "No video files received."
+        )
+
+    uploaded = []
+    errors = []
+
+    for item in files:
+        try:
+            result = save_video_clip(
+                project_id,
+                item
+            )
+
+            uploaded.append(result)
+
+        except Exception as error:
+            errors.append({
+                "filename": item.filename,
+                "error": str(error)
+            })
+
+    return success_response({
+        "uploaded": uploaded,
+        "errors": errors,
+        "uploaded_count": len(uploaded)
+    })
+
+
+# ============================================================
+# 54. AUDIO UPLOAD API
+# ============================================================
+
+@app.route(
+    "/api/projects/<project_id>/upload-audio",
+    methods=["POST"]
+)
+def api_upload_audio(project_id):
+    if not get_project(project_id):
+        return error_response(
+            "Project not found.",
+            404
+        )
+
+    item = request.files.get("audio")
+
+    if not item:
+        return error_response(
+            "Audio file missing."
+        )
+
+    try:
+        saved = save_audio_file(
+            project_id,
+            item
+        )
+
+        return success_response({
+            "path": saved
+        })
+
+    except Exception as error:
+        return error_response(str(error))
+
+
+# ============================================================
+# 55. IMAGE UPLOAD API
+# ============================================================
+
+@app.route(
+    "/api/projects/<project_id>/upload-image",
+    methods=["POST"]
+)
+def api_upload_image(project_id):
+    if not get_project(project_id):
+        return error_response(
+            "Project not found.",
+            404
+        )
+
+    item = request.files.get("image")
+
+    if not item:
+        return error_response(
+            "Image file missing."
+        )
+
+    try:
+        saved = save_image_file(
+            project_id,
+            item
+        )
+
+        return success_response({
+            "path": saved
+        })
+
+    except Exception as error:
+        return error_response(str(error))
+
+
+# ============================================================
+# 56. LIST UPLOADS API
+# ============================================================
+
+@app.route(
+    "/api/projects/<project_id>/uploads",
+    methods=["GET"]
+)
+def api_list_uploads(project_id):
+    if not get_project(project_id):
+        return error_response(
+            "Project not found.",
+            404
+        )
+
+    return success_response(
+        list_project_uploads(project_id)
+    )
+
+
+# ============================================================
+# 57. MERGE VIDEOS API
+# ============================================================
+
+@app.route(
+    "/api/projects/<project_id>/merge-videos",
+    methods=["POST"]
+)
+def api_merge_videos(project_id):
+    if not get_project(project_id):
+        return error_response(
+            "Project not found.",
+            404
+        )
+
+    uploads = list_project_uploads(
+        project_id
+    )
+
+    clip_paths = [
+        item["filename"]
+        for item in uploads
+        if item["file_type"] == "video"
+    ]
+
+    try:
+        output = merge_video_clips(
+            project_id,
+            clip_paths
+        )
+
+        return success_response({
+            "output_file": output,
+            "download_url": (
+                "/api/projects/"
+                + project_id
+                + "/final-video"
+            )
+        })
+
+    except Exception as error:
+        logger.exception("Video merge failed.")
+        return error_response(str(error), 500)
+
+
+# ============================================================
+# 58. FINAL VIDEO DOWNLOAD API
+# ============================================================
+
+@app.route(
+    "/api/projects/<project_id>/final-video",
+    methods=["GET"]
+)
+def api_final_video(project_id):
+    output = (
+        project_path(project_id)
+        / "exports"
+        / "final_video.mp4"
+    )
+
+    if not output.exists():
+        return error_response(
+            "Final video not found.",
+            404
+        )
+
+    return send_file(
+        output,
+        as_attachment=True,
+        download_name="final_video.mp4"
+    )
+
+
+# ============================================================
+# 59. PROJECT BACKUP API
+# ============================================================
+
+@app.route(
+    "/api/projects/<project_id>/backup.zip",
+    methods=["GET"]
+)
+def api_project_backup(project_id):
+    try:
+        backup_file = create_project_backup_zip(
+            project_id
+        )
+
+        return send_file(
+            backup_file,
+            as_attachment=True,
+            download_name="project_backup.zip"
+        )
+
+    except Exception as error:
+        return error_response(str(error), 404)
+
+
+# ============================================================
+# 60. PROJECT NOTES API
+# ============================================================
+
+@app.route(
+    "/api/projects/<project_id>/notes",
+    methods=["GET", "POST"]
+)
+def api_project_notes(project_id):
+    if not get_project(project_id):
+        return error_response(
+            "Project not found.",
+            404
+        )
+
+    if request.method == "POST":
+        data = request.get_json(
+            silent=True
+        ) or {}
+
+        note = data.get("note", "")
+
+        if not add_project_note(
+            project_id,
+            note
+        ):
+            return error_response(
+                "Could not save note."
+            )
+
+        return success_response(
+            {},
+            "Note saved."
+        )
+
+    return success_response(
+        get_project_notes(project_id)
+    )
+
+
+# ============================================================
+# 61. ACTIVITY LOG API
+# ============================================================
+
+@app.route(
+    "/api/activity",
+    methods=["GET"]
+)
+def api_activity():
+    db = get_db()
+
+    try:
+        rows = db.execute(
+            """
+            SELECT * FROM activity_logs
+            ORDER BY id DESC
+            LIMIT 100
+            """
+        ).fetchall()
+
+        return success_response([
+            dict(row) for row in rows
+        ])
+
+    finally:
+        db.close()
+
+
+# ============================================================
+# 62. ENGINE STATUS API
+# ============================================================
+
+@app.route(
+    "/api/engines",
+    methods=["GET"]
+)
+def api_engines():
+    return success_response(
+        get_engine_status()
+    )
+
+
+# ============================================================
+# 63. BACKUP DATABASE
+# ============================================================
+
+def backup_database():
+    if not DB_PATH.exists():
+        raise FileNotFoundError(
+            "Database not found."
+        )
+
+    destination = (
+        BACKUP_DIR
+        / (
+            "database_backup_"
+            + datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+            + ".db"
+        )
+    )
+
+    source_db = sqlite3.connect(
+        str(DB_PATH)
+    )
+
+    target_db = sqlite3.connect(
+        str(destination)
+    )
+
+    try:
+        source_db.backup(target_db)
+
+    finally:
+        target_db.close()
+        source_db.close()
+
+    return str(destination)
+
+
+# ============================================================
+# 64. DATABASE BACKUP API
+# ============================================================
+
+@app.route(
+    "/api/database/backup",
+    methods=["POST"]
+)
+def api_database_backup():
+    try:
+        backup_file = backup_database()
+
+        return success_response({
+            "backup_file": backup_file
+        })
+
+    except Exception as error:
+        return error_response(
+            str(error),
+            500
+        )
+
+
+# ============================================================
+# 65. APPLICATION DIAGNOSTICS
+# ============================================================
+
+def run_diagnostics():
+    results = {
+        "database": DB_PATH.exists(),
+        "project_directory": PROJECT_DIR.exists(),
+        "upload_directory": UPLOAD_DIR.exists(),
+        "export_directory": EXPORT_DIR.exists(),
+        "edge_tts": EDGE_TTS_AVAILABLE,
+        "ffmpeg": ffmpeg_available(),
+        "ffprobe": get_ffprobe_path() is not None
+    }
+
+    results["ready"] = all([
+        results["database"],
+        results["project_directory"],
+        results["upload_directory"],
+        results["export_directory"]
+    ])
+
+    return results
+
+
+@app.route(
+    "/api/diagnostics",
+    methods=["GET"]
+)
+def api_diagnostics():
+    return success_response(
+        run_diagnostics()
+    )
+
+
+# ============================================================
+# 66. ERROR HANDLERS
+# ============================================================
+
+@app.errorhandler(404)
+def page_not_found(error):
+    if request.path.startswith("/api/"):
+        return error_response(
+            "API endpoint not found.",
+            404
+        )
+
+    return "Page not found.", 404
+
+
+@app.errorhandler(413)
+def upload_too_large(error):
+    return error_response(
+        "Upload exceeds maximum allowed size.",
+        413
+    )
+
+
+@app.errorhandler(500)
+def internal_server_error(error):
+    logger.exception("Internal server error.")
+
+    if request.path.startswith("/api/"):
+        return error_response(
+            "Internal server error.",
+            500
+        )
+
+    return "Internal server error.", 500
+
+
+# ============================================================
+# 67. STARTUP INITIALIZATION
+# ============================================================
+
+def startup():
+    logger.info(
+        "Starting %s version %s",
+        APP_NAME,
+        APP_VERSION
+    )
+
+    init_database()
+
+    logger.info(
+        "Database initialization complete."
+    )
+
+    logger.info(
+        "FFmpeg available: %s",
+        ffmpeg_available()
+    )
+
+    logger.info(
+        "Edge TTS available: %s",
+        EDGE_TTS_AVAILABLE
+    )
+
+    logger.info(
+        "Startup complete."
+    )
+
+
+# ============================================================
+# 68. APPLICATION ENTRY POINT
+# ============================================================
+
+if __name__ == "__main__":
+    startup()
+
+    port = int(
+        os.environ.get("PORT", 5000)
+    )
+
+    app.run(
+        host="0.0.0.0",
+        port=port,
+        debug=False
+    )
+
+
+# ============================================================
+# END OF PART 3
+# END OF MASTER BACKUP PRO
+# ============================================================
