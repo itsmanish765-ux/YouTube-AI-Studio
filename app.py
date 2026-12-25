@@ -1,3 +1,14 @@
+"""YouTube AI Studio PRO — single-file Flask creator dashboard.
+
+Provides project/scene templates, Edge TTS narration, audio ZIP export,
+video-clip uploads and FFmpeg concatenation, review notes, and JSON endpoints.
+
+See README.md for installation, environment configuration, endpoint examples,
+deployment notes, and known implementation limitations. This application does
+not currently connect to an external LLM, image/video generator, or YouTube
+publishing API.
+"""
+
 
 import os
 import re
@@ -63,12 +74,14 @@ ALLOWED_IMAGE = {".png", ".jpg", ".jpeg", ".webp"}
 # ============================================================
 
 def db():
+    """Return a SQLite connection configured to expose rows by column name. Use this helper as a context manager so transactions/connections are closed after each database operation."""
     connection = sqlite3.connect(DB_PATH)
     connection.row_factory = sqlite3.Row
     return connection
 
 
 def init_db():
+    """Create the projects and notes tables if they do not already exist. This is safe to call at startup; it does not migrate or alter existing table schemas."""
     with db() as con:
         con.execute("""
             CREATE TABLE IF NOT EXISTS projects (
@@ -100,14 +113,17 @@ init_db()
 # ============================================================
 
 def safe_id(value):
+    """Remove characters outside letters, digits, underscores, and hyphens. This is a lightweight identifier sanitizer, not a substitute for authorization."""
     return re.sub(r"[^a-zA-Z0-9_-]", "", str(value))
 
 
 def clean_text(value, limit=5000):
+    """Convert a value to trimmed text and cap its length. The limit helps constrain user-supplied text before it is stored or passed to generators."""
     return str(value or "").strip()[:limit]
 
 
 def get_project(project_id):
+    """Load a project from the process cache or SQLite. When loaded from SQLite, scenes are regenerated from the saved topic and duration, and the video list starts empty; see README limitations."""
     project_id = safe_id(project_id)
     if project_id in PROJECTS:
         return PROJECTS[project_id]
@@ -133,6 +149,7 @@ def get_project(project_id):
 
 
 def save_project(project_id, project):
+    """Update the in-process project cache and persist the project's core metadata in SQLite. Scene content and uploaded-video filenames are not stored in the database."""
     PROJECTS[project_id] = project
     with db() as con:
         con.execute("""
@@ -151,6 +168,7 @@ def save_project(project_id, project):
 
 
 def make_scenes(topic, count, language):
+    """Build the requested number of template scenes. The prompts and narration are deterministic templates; this function does not call an external generative-AI service."""
     scenes = []
 
     for i in range(count):
@@ -192,6 +210,7 @@ def make_scenes(topic, count, language):
 
 
 def project_file(folder, project_id, filename):
+    """Build a project-prefixed filename inside a supplied workspace folder, sanitizing both the project identifier and filename."""
     return folder / f"{safe_id(project_id)}_{secure_filename(filename)}"
 
 
@@ -200,6 +219,7 @@ def project_file(folder, project_id, filename):
 # ============================================================
 
 def create_script(topic, language="Hindi", style="Story"):
+    """Create a simple Hindi or English script template for a topic. Shorts returns one middle section; the default style repeats the middle section."""
     topic = clean_text(topic)
 
     if language == "Hindi":
@@ -231,6 +251,7 @@ def create_script(topic, language="Hindi", style="Story"):
 # ============================================================
 
 def create_seo(topic, channel=""):
+    """Return template YouTube metadata: title, description, tags, and hashtags. Results are suggestions and are not checked against live search trends."""
     topic = clean_text(topic, 200)
     channel = clean_text(channel, 100)
 
@@ -259,6 +280,7 @@ def create_seo(topic, channel=""):
 # ============================================================
 
 def create_calendar(topic, language="Hindi"):
+    """Create a fixed seven-day topic calendar. The language argument is accepted for interface consistency but does not currently change the generated ideas."""
     days = []
 
     ideas = [
@@ -286,6 +308,7 @@ def create_calendar(topic, language="Hindi"):
 # ============================================================
 
 def create_thumbnail_prompt(topic):
+    """Return a text prompt for a thumbnail generator. This function creates prompt text only; it does not render an image."""
     return (
         f"Professional YouTube thumbnail about {topic}, "
         "16:9 aspect ratio, cinematic lighting, clear subject, "
@@ -295,6 +318,7 @@ def create_thumbnail_prompt(topic):
 
 
 def create_image_prompts(topic, count=6):
+    """Return a list of scene image prompts. No image-generation provider is called."""
     return [
         f"Cinematic realistic image of {topic}, scene {i}, "
         "professional composition, natural lighting, 16:9."
@@ -307,6 +331,7 @@ def create_image_prompts(topic, count=6):
 # ============================================================
 
 def village_story():
+    """Return the built-in six-scene village-story outline, including the farmers/tractor scene and the sunset finale."""
     return [
         {
             "scene": 1,
@@ -346,11 +371,13 @@ def village_story():
 # ============================================================
 
 async def save_speech(text, voice, path):
+    """Generate speech audio asynchronously with edge-tts and save it to the supplied path. Network access to the Edge TTS service is required."""
     communicate = edge_tts.Communicate(text, voice)
     await communicate.save(str(path))
 
 
 def generate_audio_file(text, voice_name, path):
+    """Resolve a dashboard voice label to an Edge TTS voice and run the asynchronous speech generator from synchronous Flask route code."""
     voice = VOICE.get(voice_name, VOICE["Hindi Male"])
     asyncio.run(save_speech(text, voice, path))
 
@@ -835,11 +862,13 @@ function copyAll(){
 
 @app.route("/")
 def home():
+    """Render the single-page HTML creator dashboard."""
     return render_template_string(HTML)
 
 
 @app.route("/health")
 def health():
+    """Return a lightweight health-check response with the application name and server timestamp."""
     return jsonify({
         "status": "ok",
         "app": "YouTube AI Studio PRO",
@@ -853,6 +882,7 @@ def health():
 
 @app.route("/generate", methods=["POST"])
 def generate():
+    """Create a project from JSON input. Required: topic. Optional: channel, duration (1/3/5/10), language (Hindi/English), and voice. Returns project_id, scenes, and count."""
     data = request.get_json(silent=True) or {}
 
     topic = clean_text(data.get("topic"), 1000)
@@ -903,6 +933,7 @@ def generate():
 
 @app.route("/tools/shorts", methods=["POST"])
 def shorts_tool():
+    """POST /tools/shorts. Accepts JSON {topic}; returns a generated Shorts script. Returns HTTP 400 when topic is missing."""
     data = request.get_json(silent=True) or {}
     topic = clean_text(data.get("topic"))
 
@@ -916,6 +947,7 @@ def shorts_tool():
 
 @app.route("/tools/thumbnail", methods=["POST"])
 def thumbnail_tool():
+    """POST /tools/thumbnail. Accepts JSON {topic}; returns a thumbnail prompt. It does not create an image file."""
     data = request.get_json(silent=True) or {}
     topic = clean_text(data.get("topic"))
 
@@ -929,6 +961,7 @@ def thumbnail_tool():
 
 @app.route("/tools/images", methods=["POST"])
 def images_tool():
+    """POST /tools/images. Accepts JSON {topic}; returns six image-prompt strings by default; it does not generate images."""
     data = request.get_json(silent=True) or {}
     topic = clean_text(data.get("topic"))
 
@@ -942,6 +975,7 @@ def images_tool():
 
 @app.route("/tools/seo", methods=["POST"])
 def seo_tool():
+    """POST /tools/seo. Accepts JSON {topic, channel?}; returns title, description, tags, and hashtags."""
     data = request.get_json(silent=True) or {}
     topic = clean_text(data.get("topic"))
 
@@ -955,6 +989,7 @@ def seo_tool():
 
 @app.route("/tools/calendar", methods=["POST"])
 def calendar_tool():
+    """POST /tools/calendar. Accepts JSON {topic}; returns a seven-day content calendar."""
     data = request.get_json(silent=True) or {}
     topic = clean_text(data.get("topic"))
 
@@ -968,6 +1003,7 @@ def calendar_tool():
 
 @app.route("/tools/village", methods=["POST"])
 def village_tool():
+    """POST /tools/village. Takes no required input and returns the built-in six-scene village story."""
     return jsonify({
         "scenes": village_story()
     })
@@ -975,6 +1011,7 @@ def village_tool():
 
 @app.route("/tools/assistant", methods=["POST"])
 def creator_assistant():
+    """POST /tools/assistant. Accepts JSON {question}; returns fixed creator workflow suggestions plus the submitted question. It is not connected to an LLM."""
     data = request.get_json(silent=True) or {}
     question = clean_text(data.get("question"))
 
@@ -1000,6 +1037,7 @@ def creator_assistant():
 
 @app.route("/audio/<project_id>/<int:number>", methods=["POST"])
 def create_audio(project_id, number):
+    """POST /audio/<project_id>/<scene_number>. Accepts JSON {voice?, text?}; generates an MP3 for an existing scene and returns its download URL and filename."""
     project = get_project(project_id)
 
     if not project:
@@ -1042,6 +1080,7 @@ def create_audio(project_id, number):
 
 @app.route("/audio-file/<filename>")
 def get_audio(filename):
+    """GET /audio-file/<filename>. Serve a generated MP3 from the audio workspace. The filename is sanitized before access."""
     filename = secure_filename(filename)
     path = AUDIO_DIR / filename
 
@@ -1057,6 +1096,7 @@ def get_audio(filename):
 
 @app.route("/zip/<project_id>")
 def audio_zip(project_id):
+    """GET /zip/<project_id>. Package all currently available scene MP3s for a project into a downloadable ZIP. Returns HTTP 400 if no scene audio exists yet."""
     project = get_project(project_id)
 
     if not project:
@@ -1100,6 +1140,7 @@ def audio_zip(project_id):
 
 @app.route("/upload-videos", methods=["POST"])
 def upload_videos():
+    """POST /upload-videos as multipart/form-data with project_id and one or more videos fields. Saves files with allowed video extensions and returns accepted filenames. Files are stored on the server filesystem."""
     project_id = safe_id(request.form.get("project_id", ""))
     project = get_project(project_id)
 
@@ -1144,6 +1185,7 @@ def upload_videos():
 
 @app.route("/merge/<project_id>", methods=["POST"])
 def merge_videos(project_id):
+    """POST /merge/<project_id>. Concatenate uploaded clips with FFmpeg and stream-copy their existing codecs into an MP4. The transition and effect request fields are currently not applied."""
     project_id = safe_id(project_id)
     project = get_project(project_id)
 
@@ -1221,6 +1263,7 @@ def merge_videos(project_id):
 
 @app.route("/video-file/<filename>")
 def get_video(filename):
+    """GET /video-file/<filename>. Download a completed MP4 from the output workspace after sanitizing the filename."""
     filename = secure_filename(filename)
     path = OUTPUT_DIR / filename
 
@@ -1241,6 +1284,7 @@ def get_video(filename):
 
 @app.route("/review/<project_id>", methods=["POST"])
 def save_review(project_id):
+    """POST /review/<project_id>. Accepts JSON {notes}; append review notes to the SQLite notes table."""
     project = get_project(project_id)
 
     if not project:
@@ -1270,6 +1314,7 @@ def save_review(project_id):
 
 @app.route("/project/<project_id>")
 def project_info(project_id):
+    """GET /project/<project_id>. Return summary metadata and scene/video counts for one project."""
     project = get_project(project_id)
 
     if not project:
@@ -1288,6 +1333,7 @@ def project_info(project_id):
 
 @app.route("/projects")
 def list_projects():
+    """GET /projects. Return saved project metadata ordered by creation time, newest first."""
     with db() as con:
         rows = con.execute(
             "SELECT id,title,topic,channel,created "
@@ -1305,6 +1351,7 @@ def list_projects():
 
 @app.errorhandler(413)
 def too_large(error):
+    """Return a JSON HTTP 413 response when an upload exceeds MAX_CONTENT_LENGTH."""
     return jsonify({
         "error": "Upload is too large. Reduce file size."
     }), 413
@@ -1312,6 +1359,7 @@ def too_large(error):
 
 @app.errorhandler(404)
 def not_found(error):
+    """Return a consistent JSON HTTP 404 response for unknown routes or resources."""
     return jsonify({
         "error": "Requested page or file was not found."
     }), 404
@@ -1319,6 +1367,7 @@ def not_found(error):
 
 @app.errorhandler(500)
 def server_error(error):
+    """Return a generic JSON HTTP 500 response. Check the hosting provider's logs for the underlying exception."""
     return jsonify({
         "error": "Server error. Check Render logs."
     }), 500
