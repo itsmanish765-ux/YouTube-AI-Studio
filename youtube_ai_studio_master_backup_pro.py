@@ -728,3 +728,1106 @@ def get_system_info():
 # END OF PART 1
 # NEXT: PART 2 - SCRIPT, SCENES, VOICE, AUDIO, VIDEO
 # ============================================================
+# ============================================================
+# YOUTUBE AI STUDIO MASTER BACKUP PRO
+# PART 2 OF 3
+# SCRIPT + SCENES + VOICE + AUDIO + VIDEO ENGINE
+# ============================================================
+
+
+# ============================================================
+# 15. SCRIPT GENERATOR
+# ============================================================
+
+def generate_script(topic, language="Hindi", duration="1 Minute"):
+    topic = clean_text(topic, 2000)
+
+    if not topic:
+        raise ValueError("Video topic is required.")
+
+    if language not in LANGUAGES:
+        language = "Hindi"
+
+    if duration not in DURATION_OPTIONS:
+        duration = "1 Minute"
+
+    duration_seconds = DURATION_OPTIONS[duration]
+
+    words_per_minute = 120
+
+    if language == "English":
+        words_per_minute = 140
+
+    target_words = max(
+        50,
+        int(duration_seconds / 60 * words_per_minute)
+    )
+
+    if language == "Hindi":
+        opening = (
+            f"नमस्कार दोस्तों! आज हम बात करेंगे {topic} के बारे में। "
+            "इस वीडियो में आपको कई महत्वपूर्ण बातें जानने को मिलेंगी।"
+        )
+
+        middle = (
+            f"{topic} को समझने के लिए हमें इसके अलग-अलग पहलुओं पर ध्यान देना होगा। "
+            "हर छोटी जानकारी हमारे लिए उपयोगी हो सकती है। "
+            "आइए इस विषय को आसान भाषा में समझते हैं। "
+            "इससे हमें नई जानकारी मिलती है और हमारा नजरिया बेहतर होता है।"
+        )
+
+        ending = (
+            "उम्मीद है कि आपको यह जानकारी पसंद आई होगी। "
+            "वीडियो अच्छा लगा हो तो इसे शेयर करें और चैनल को सब्सक्राइब करें। "
+            "धन्यवाद!"
+        )
+
+    else:
+        opening = (
+            f"Hello everyone! Today we are going to explore {topic}. "
+            "In this video, we will discover some useful information."
+        )
+
+        middle = (
+            f"To understand {topic}, we need to look at its different aspects. "
+            "Every small detail can help us learn something new. "
+            "Let's explore this subject in a simple and interesting way."
+        )
+
+        ending = (
+            "I hope you enjoyed this video. "
+            "Share this video and subscribe to the channel. "
+            "Thank you for watching!"
+        )
+
+    parts = [opening]
+
+    while sum(len(part.split()) for part in parts) < target_words:
+        parts.append(middle)
+
+    parts.append(ending)
+
+    script = "\n\n".join(parts)
+
+    return {
+        "topic": topic,
+        "language": language,
+        "duration": duration,
+        "target_words": target_words,
+        "script": script,
+        "created_at": current_time()
+    }
+
+
+# ============================================================
+# 16. SAVE SCRIPT
+# ============================================================
+
+def save_project_script(project_id, script_data):
+    root = create_project_directories(project_id)
+
+    script_file = root / "scripts" / "main_script.json"
+
+    script_file.write_text(
+        json_dump(script_data),
+        encoding="utf-8"
+    )
+
+    db = get_db()
+
+    try:
+        db.execute(
+            """
+            INSERT INTO assets
+            (project_id, asset_type, filename, content, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                project_id,
+                "script",
+                str(script_file),
+                json_dump(script_data),
+                current_time()
+            )
+        )
+
+        db.commit()
+
+    finally:
+        db.close()
+
+    log_activity(
+        "script_saved",
+        project_id,
+        "Main script saved"
+    )
+
+    return str(script_file)
+
+
+# ============================================================
+# 17. GET SAVED SCRIPT
+# ============================================================
+
+def get_project_script(project_id):
+    script_file = (
+        project_path(project_id)
+        / "scripts"
+        / "main_script.json"
+    )
+
+    if not script_file.exists():
+        return None
+
+    try:
+        return json.loads(
+            script_file.read_text(encoding="utf-8")
+        )
+
+    except Exception:
+        logger.exception("Script reading failed.")
+        return None
+
+
+# ============================================================
+# 18. SPLIT SCRIPT INTO SCENES
+# ============================================================
+
+def split_script_into_scenes(
+    script,
+    scene_duration=10
+):
+    script = clean_text(script, 100000)
+
+    if not script:
+        return []
+
+    paragraphs = [
+        item.strip()
+        for item in re.split(r"\n+", script)
+        if item.strip()
+    ]
+
+    scenes = []
+
+    for paragraph in paragraphs:
+        sentences = re.split(
+            r"(?<=[.!?।])\s+",
+            paragraph
+        )
+
+        current_text = ""
+
+        for sentence in sentences:
+            sentence = sentence.strip()
+
+            if not sentence:
+                continue
+
+            if len(current_text) + len(sentence) > 350:
+                if current_text:
+                    scenes.append(current_text.strip())
+
+                current_text = sentence
+
+            else:
+                current_text += " " + sentence
+
+        if current_text.strip():
+            scenes.append(current_text.strip())
+
+    result = []
+
+    for index, narration in enumerate(scenes, start=1):
+        result.append({
+            "scene_number": index,
+            "title": f"Scene {index}",
+            "narration": narration,
+            "visual_prompt": (
+                "Create a cinematic visual representing: "
+                + narration
+            ),
+            "duration": scene_duration,
+            "status": "pending"
+        })
+
+    return result
+
+
+# ============================================================
+# 19. SAVE SCENES TO DATABASE
+# ============================================================
+
+def save_project_scenes(project_id, scenes):
+    if not get_project(project_id):
+        raise ValueError("Project not found.")
+
+    db = get_db()
+
+    try:
+        db.execute(
+            "DELETE FROM scenes WHERE project_id = ?",
+            (project_id,)
+        )
+
+        for scene in scenes:
+            db.execute(
+                """
+                INSERT INTO scenes (
+                    project_id,
+                    scene_number,
+                    title,
+                    narration,
+                    visual_prompt,
+                    duration,
+                    status,
+                    created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    project_id,
+                    int(scene.get("scene_number", 1)),
+                    clean_text(scene.get("title"), 200),
+                    clean_text(scene.get("narration"), 5000),
+                    clean_text(scene.get("visual_prompt"), 5000),
+                    int(scene.get("duration", 10)),
+                    "pending",
+                    current_time()
+                )
+            )
+
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise
+
+    finally:
+        db.close()
+
+    log_activity(
+        "scenes_saved",
+        project_id,
+        f"{len(scenes)} scenes saved"
+    )
+
+    return len(scenes)
+
+
+# ============================================================
+# 20. GET PROJECT SCENES
+# ============================================================
+
+def get_project_scenes(project_id):
+    db = get_db()
+
+    try:
+        rows = db.execute(
+            """
+            SELECT * FROM scenes
+            WHERE project_id = ?
+            ORDER BY scene_number ASC
+            """,
+            (project_id,)
+        ).fetchall()
+
+        return [
+            dict(row) for row in rows
+        ]
+
+    finally:
+        db.close()
+
+
+# ============================================================
+# 21. UPDATE ONE SCENE
+# ============================================================
+
+def update_scene(scene_id, updates):
+    allowed = {
+        "title",
+        "narration",
+        "visual_prompt",
+        "duration",
+        "status"
+    }
+
+    values = {}
+
+    for key, value in updates.items():
+        if key not in allowed:
+            continue
+
+        if key == "duration":
+            try:
+                value = max(1, min(int(value), 600))
+            except (TypeError, ValueError):
+                continue
+        else:
+            value = clean_text(value, 5000)
+
+        values[key] = value
+
+    if not values:
+        return False
+
+    fields = ", ".join(
+        f"{key} = ?" for key in values
+    )
+
+    params = list(values.values())
+    params.append(scene_id)
+
+    db = get_db()
+
+    try:
+        cursor = db.execute(
+            f"""
+            UPDATE scenes
+            SET {fields}
+            WHERE id = ?
+            """,
+            params
+        )
+
+        db.commit()
+
+        return cursor.rowcount > 0
+
+    finally:
+        db.close()
+
+
+# ============================================================
+# 22. VOICE ENGINE INFORMATION
+# ============================================================
+
+def get_voice_options():
+    return {
+        "available": EDGE_TTS_AVAILABLE,
+        "voices": VOICE_OPTIONS
+    }
+
+
+# ============================================================
+# 23. GENERATE SINGLE SCENE AUDIO
+# ============================================================
+
+async def generate_scene_audio(
+    text,
+    output_file,
+    voice="Hindi Male"
+):
+    if not EDGE_TTS_AVAILABLE:
+        raise RuntimeError(
+            "Edge TTS is not installed."
+        )
+
+    text = clean_text(text, 10000)
+
+    if not text:
+        raise ValueError("Narration text is empty.")
+
+    if voice not in VOICE_OPTIONS:
+        voice = "Hindi Male"
+
+    output_file = Path(output_file)
+    output_file.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    voice_id = VOICE_OPTIONS[voice]
+
+    communicator = edge_tts.Communicate(
+        text,
+        voice_id
+    )
+
+    await communicator.save(str(output_file))
+
+    return str(output_file)
+
+
+# ============================================================
+# 24. GENERATE AUDIO FOR ALL SCENES
+# ============================================================
+
+async def generate_all_scene_audio(
+    project_id,
+    voice="Hindi Male"
+):
+    scenes = get_project_scenes(project_id)
+
+    if not scenes:
+        raise ValueError("No scenes found.")
+
+    root = create_project_directories(project_id)
+
+    audio_folder = root / "audio"
+
+    audio_folder.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    generated = []
+
+    for scene in scenes:
+        scene_number = scene["scene_number"]
+
+        narration = scene["narration"]
+
+        filename = (
+            f"scene_{scene_number:03d}.mp3"
+        )
+
+        output_file = audio_folder / filename
+
+        try:
+            await generate_scene_audio(
+                narration,
+                output_file,
+                voice
+            )
+
+            db = get_db()
+
+            try:
+                db.execute(
+                    """
+                    UPDATE scenes
+                    SET audio_file = ?, status = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        str(output_file),
+                        "audio_ready",
+                        scene["id"]
+                    )
+                )
+
+                db.commit()
+
+            finally:
+                db.close()
+
+            generated.append(str(output_file))
+
+        except Exception:
+            logger.exception(
+                "Audio generation failed for scene %s",
+                scene_number
+            )
+
+    if generated:
+        update_project_status(
+            project_id,
+            "audio_ready"
+        )
+
+    log_activity(
+        "audio_generation",
+        project_id,
+        f"{len(generated)} audio files generated"
+    )
+
+    return generated
+
+
+# ============================================================
+# 25. CREATE AUDIO ZIP
+# ============================================================
+
+def create_audio_zip(project_id):
+    root = project_path(project_id)
+    audio_folder = root / "audio"
+
+    if not audio_folder.exists():
+        raise FileNotFoundError(
+            "Audio folder not found."
+        )
+
+    audio_files = list(
+        audio_folder.glob("*.mp3")
+    )
+
+    if not audio_files:
+        raise FileNotFoundError(
+            "No audio files available."
+        )
+
+    zip_path = (
+        EXPORT_DIR
+        / f"{safe_filename(project_id)}_audio.zip"
+    )
+
+    with zipfile.ZipFile(
+        zip_path,
+        "w",
+        zipfile.ZIP_DEFLATED
+    ) as archive:
+
+        for audio_file in audio_files:
+            archive.write(
+                audio_file,
+                arcname=audio_file.name
+            )
+
+    return str(zip_path)
+
+
+# ============================================================
+# 26. UPLOAD DIRECTORY
+# ============================================================
+
+def get_upload_folder(project_id):
+    if not get_project(project_id):
+        raise ValueError("Project not found.")
+
+    folder = project_path(project_id) / "uploads"
+
+    folder.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    return folder
+
+
+# ============================================================
+# 27. SAVE UPLOADED VIDEO CLIP
+# ============================================================
+
+def save_video_clip(project_id, uploaded_file):
+    if not uploaded_file:
+        raise ValueError("No file received.")
+
+    original_name = clean_text(
+        uploaded_file.filename,
+        200
+    )
+
+    if not allowed_file(
+        original_name,
+        ALLOWED_VIDEO
+    ):
+        raise ValueError("Unsupported video format.")
+
+    folder = get_upload_folder(project_id)
+
+    extension = Path(original_name).suffix.lower()
+
+    filename = (
+        generate_id().replace("-", "")
+        + extension
+    )
+
+    destination = folder / filename
+
+    uploaded_file.save(str(destination))
+
+    file_size = destination.stat().st_size
+
+    db = get_db()
+
+    try:
+        db.execute(
+            """
+            INSERT INTO uploads (
+                project_id,
+                filename,
+                original_name,
+                file_type,
+                file_size,
+                created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                project_id,
+                str(destination),
+                original_name,
+                "video",
+                file_size,
+                current_time()
+            )
+        )
+
+        db.commit()
+
+    finally:
+        db.close()
+
+    log_activity(
+        "video_uploaded",
+        project_id,
+        original_name
+    )
+
+    update_project_status(
+        project_id,
+        "clips_uploaded"
+    )
+
+    return {
+        "filename": filename,
+        "original_name": original_name,
+        "file_size": file_size,
+        "path": str(destination)
+    }
+
+
+# ============================================================
+# 28. SAVE UPLOADED AUDIO
+# ============================================================
+
+def save_audio_file(project_id, uploaded_file):
+    if not uploaded_file:
+        raise ValueError("No audio file received.")
+
+    original_name = clean_text(
+        uploaded_file.filename,
+        200
+    )
+
+    if not allowed_file(
+        original_name,
+        ALLOWED_AUDIO
+    ):
+        raise ValueError("Unsupported audio format.")
+
+    folder = get_upload_folder(project_id)
+
+    extension = Path(original_name).suffix.lower()
+
+    filename = generate_id() + extension
+
+    destination = folder / filename
+
+    uploaded_file.save(str(destination))
+
+    db = get_db()
+
+    try:
+        db.execute(
+            """
+            INSERT INTO uploads (
+                project_id,
+                filename,
+                original_name,
+                file_type,
+                file_size,
+                created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                project_id,
+                str(destination),
+                original_name,
+                "audio",
+                destination.stat().st_size,
+                current_time()
+            )
+        )
+
+        db.commit()
+
+    finally:
+        db.close()
+
+    return str(destination)
+
+
+# ============================================================
+# 29. SAVE UPLOADED IMAGE
+# ============================================================
+
+def save_image_file(project_id, uploaded_file):
+    if not uploaded_file:
+        raise ValueError("No image received.")
+
+    original_name = clean_text(
+        uploaded_file.filename,
+        200
+    )
+
+    if not allowed_file(
+        original_name,
+        ALLOWED_IMAGE
+    ):
+        raise ValueError("Unsupported image format.")
+
+    folder = get_upload_folder(project_id)
+
+    extension = Path(original_name).suffix.lower()
+
+    filename = generate_id() + extension
+
+    destination = folder / filename
+
+    uploaded_file.save(str(destination))
+
+    db = get_db()
+
+    try:
+        db.execute(
+            """
+            INSERT INTO uploads (
+                project_id,
+                filename,
+                original_name,
+                file_type,
+                file_size,
+                created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                project_id,
+                str(destination),
+                original_name,
+                "image",
+                destination.stat().st_size,
+                current_time()
+            )
+        )
+
+        db.commit()
+
+    finally:
+        db.close()
+
+    return str(destination)
+
+
+# ============================================================
+# 30. LIST UPLOADED FILES
+# ============================================================
+
+def list_project_uploads(project_id):
+    db = get_db()
+
+    try:
+        rows = db.execute(
+            """
+            SELECT * FROM uploads
+            WHERE project_id = ?
+            ORDER BY id DESC
+            """,
+            (project_id,)
+        ).fetchall()
+
+        return [
+            dict(row) for row in rows
+        ]
+
+    finally:
+        db.close()
+
+
+# ============================================================
+# 31. FFMPEG DETECTION
+# ============================================================
+
+def get_ffmpeg_path():
+    return shutil.which("ffmpeg")
+
+
+def ffmpeg_available():
+    return get_ffmpeg_path() is not None
+
+
+def get_ffprobe_path():
+    return shutil.which("ffprobe")
+
+
+# ============================================================
+# 32. VIDEO FILE VALIDATION
+# ============================================================
+
+def validate_video_files(files):
+    valid = []
+
+    for file_path in files:
+        path = Path(file_path)
+
+        if not path.exists():
+            continue
+
+        if path.suffix.lower() not in ALLOWED_VIDEO:
+            continue
+
+        if path.stat().st_size <= 0:
+            continue
+
+        valid.append(path)
+
+    return valid
+
+
+# ============================================================
+# 33. MERGE VIDEO CLIPS
+# ============================================================
+
+def merge_video_clips(
+    project_id,
+    clip_paths,
+    output_name="final_video.mp4"
+):
+    ffmpeg = get_ffmpeg_path()
+
+    if not ffmpeg:
+        raise RuntimeError(
+            "FFmpeg is not installed on this server."
+        )
+
+    valid_files = validate_video_files(
+        clip_paths
+    )
+
+    if not valid_files:
+        raise ValueError(
+            "No valid video clips found."
+        )
+
+    root = create_project_directories(project_id)
+
+    output_folder = root / "exports"
+
+    output_folder.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    output_file = (
+        output_folder
+        / safe_filename(
+            Path(output_name).stem
+        )
+    ).with_suffix(".mp4")
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        list_file = Path(temp_dir) / "clips.txt"
+
+        with open(
+            list_file,
+            "w",
+            encoding="utf-8"
+        ) as file:
+            for clip in valid_files:
+                escaped = str(clip.resolve()).replace(
+                    "'",
+                    "'\\''"
+                )
+
+                file.write(
+                    f"file '{escaped}'\n"
+                )
+
+        command = [
+            ffmpeg,
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            str(list_file),
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-c:a",
+            "aac",
+            "-movflags",
+            "+faststart",
+            str(output_file)
+        ]
+
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=1800
+        )
+
+        if result.returncode != 0:
+            logger.error(result.stderr[-4000:])
+
+            raise RuntimeError(
+                "FFmpeg video merge failed."
+            )
+
+    update_project_status(
+        project_id,
+        "merged"
+    )
+
+    log_activity(
+        "video_merged",
+        project_id,
+        str(output_file)
+    )
+
+    return str(output_file)
+
+
+# ============================================================
+# 34. ADD AUDIO TO VIDEO
+# ============================================================
+
+def add_audio_to_video(
+    video_file,
+    audio_file,
+    output_file
+):
+    ffmpeg = get_ffmpeg_path()
+
+    if not ffmpeg:
+        raise RuntimeError("FFmpeg not installed.")
+
+    video = Path(video_file)
+    audio = Path(audio_file)
+    output = Path(output_file)
+
+    if not video.exists():
+        raise FileNotFoundError("Video file not found.")
+
+    if not audio.exists():
+        raise FileNotFoundError("Audio file not found.")
+
+    output.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    command = [
+        ffmpeg,
+        "-y",
+        "-i", str(video),
+        "-i", str(audio),
+        "-map", "0:v:0",
+        "-map", "1:a:0",
+        "-c:v", "copy",
+        "-c:a", "aac",
+        "-shortest",
+        "-movflags", "+faststart",
+        str(output)
+    ]
+
+    result = subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        timeout=1800
+    )
+
+    if result.returncode != 0:
+        raise RuntimeError(
+            "Audio and video merge failed: "
+            + result.stderr[-2000:]
+        )
+
+    return str(output)
+
+
+# ============================================================
+# 35. VIDEO INFORMATION
+# ============================================================
+
+def get_video_information(video_file):
+    ffprobe = get_ffprobe_path()
+
+    if not ffprobe:
+        return {
+            "available": False,
+            "message": "FFprobe not installed."
+        }
+
+    path = Path(video_file)
+
+    if not path.exists():
+        raise FileNotFoundError("Video not found.")
+
+    command = [
+        ffprobe,
+        "-v", "quiet",
+        "-print_format", "json",
+        "-show_format",
+        "-show_streams",
+        str(path)
+    ]
+
+    result = subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        timeout=60
+    )
+
+    if result.returncode != 0:
+        raise RuntimeError("Video inspection failed.")
+
+    return json.loads(result.stdout)
+
+
+# ============================================================
+# 36. CREATE PROJECT EXPORT ZIP
+# ============================================================
+
+def create_project_backup_zip(project_id):
+    if not get_project(project_id):
+        raise ValueError("Project not found.")
+
+    root = project_path(project_id)
+
+    if not root.exists():
+        raise FileNotFoundError("Project folder missing.")
+
+    zip_path = (
+        BACKUP_DIR
+        / f"{safe_filename(project_id)}_backup.zip"
+    )
+
+    with zipfile.ZipFile(
+        zip_path,
+        "w",
+        zipfile.ZIP_DEFLATED
+    ) as archive:
+
+        for file_path in root.rglob("*"):
+            if file_path.is_file():
+                archive.write(
+                    file_path,
+                    arcname=str(
+                        file_path.relative_to(root)
+                    )
+                )
+
+    return str(zip_path)
+
+
+# ============================================================
+# 37. ENGINE STATUS
+# ============================================================
+
+def get_engine_status():
+    return {
+        "script_engine": True,
+        "scene_engine": True,
+        "voice_engine": EDGE_TTS_AVAILABLE,
+        "audio_zip_engine": True,
+        "video_upload_engine": True,
+        "ffmpeg_available": ffmpeg_available(),
+        "ffprobe_available": get_ffprobe_path() is not None,
+        "database_available": DB_PATH.exists()
+    }
+
+
+# ============================================================
+# END OF PART 2
+# NEXT: PART 3 - DASHBOARD + API + BACKUP + DEPLOYMENT
+# ============================================================
