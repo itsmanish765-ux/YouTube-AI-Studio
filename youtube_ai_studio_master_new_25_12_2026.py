@@ -1596,3 +1596,496 @@ def creator_tools_summary():
 # END OF PART 2
 # NEXT: AUDIO ENGINE + EDGE TTS + ZIP EXPORT
 # ============================================================
+# ============================================================
+# PART 3: VOICE AND AUDIO ENGINE
+# ============================================================
+
+# ============================================================
+# 36. VOICE ENGINE CONFIGURATION
+# ============================================================
+
+VOICE_ENGINE_NAME = "Edge TTS"
+
+DEFAULT_VOICE = VOICE_OPTIONS["Hindi Male"]
+
+VOICE_RATE = "+0%"
+VOICE_VOLUME = "+0%"
+VOICE_PITCH = "+0Hz"
+
+
+def get_voice_name(voice_name):
+    return VOICE_OPTIONS.get(
+        voice_name,
+        DEFAULT_VOICE
+    )
+
+
+def voice_engine_status():
+    return {
+        "engine": VOICE_ENGINE_NAME,
+        "available": EDGE_TTS_AVAILABLE,
+        "voices": list(VOICE_OPTIONS.keys())
+    }
+
+
+# ============================================================
+# 37. ASYNC TEXT TO SPEECH
+# ============================================================
+
+async def create_tts_audio(
+    text,
+    output_path,
+    voice=DEFAULT_VOICE,
+    rate=VOICE_RATE,
+    volume=VOICE_VOLUME,
+    pitch=VOICE_PITCH
+):
+    if not EDGE_TTS_AVAILABLE:
+        raise RuntimeError(
+            "edge-tts is not installed."
+        )
+
+    text = clean_text(text, 50000)
+
+    if not text:
+        raise ValueError("Audio text cannot be empty.")
+
+    output_path = Path(output_path)
+    output_path.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    selected_voice = get_voice_name(voice)
+
+    communicator = edge_tts.Communicate(
+        text,
+        selected_voice,
+        rate=rate,
+        volume=volume,
+        pitch=pitch
+    )
+
+    await communicator.save(str(output_path))
+
+    if not output_path.exists():
+        raise RuntimeError("Audio file was not created.")
+
+    if output_path.stat().st_size == 0:
+        raise RuntimeError("Generated audio file is empty.")
+
+    return str(output_path)
+
+
+# ============================================================
+# 38. SYNCHRONOUS TTS HELPER
+# ============================================================
+
+def run_tts(
+    text,
+    output_path,
+    voice=DEFAULT_VOICE
+):
+    try:
+        return asyncio.run(
+            create_tts_audio(
+                text,
+                output_path,
+                voice
+            )
+        )
+
+    except RuntimeError as error:
+        if "asyncio.run" not in str(error):
+            raise
+
+        loop = asyncio.new_event_loop()
+
+        try:
+            return loop.run_until_complete(
+                create_tts_audio(
+                    text,
+                    output_path,
+                    voice
+                )
+            )
+        finally:
+            loop.close()
+
+
+# ============================================================
+# 39. SCENE AUDIO GENERATION
+# ============================================================
+
+def generate_scene_audio(
+    project_id,
+    scene_number,
+    voice=None
+):
+    project = get_project(project_id)
+
+    if not project:
+        raise ValueError("Project not found.")
+
+    scenes = project.get("scenes", [])
+
+    scene = next(
+        (
+            item for item in scenes
+            if int(item["scene_number"]) == int(scene_number)
+        ),
+        None
+    )
+
+    if not scene:
+        raise ValueError("Scene not found.")
+
+    narration = scene.get("narration", "")
+
+    if not narration:
+        raise ValueError("Scene narration is empty.")
+
+    selected_voice = voice or project.get(
+        "voice",
+        "Hindi Male"
+    )
+
+    root = create_project_folders(project_id)
+
+    audio_folder = root / "audio"
+    audio_folder.mkdir(exist_ok=True)
+
+    filename = (
+        f"scene_{int(scene_number):03d}_"
+        f"{safe_filename(project_id[:8])}.mp3"
+    )
+
+    output_path = audio_folder / filename
+
+    run_tts(
+        narration,
+        output_path,
+        selected_voice
+    )
+
+    db = get_db()
+
+    try:
+        db.execute(
+            """
+            UPDATE scenes
+            SET audio_file = ?, status = ?
+            WHERE project_id = ? AND scene_number = ?
+            """,
+            (
+                filename,
+                "audio_ready",
+                project_id,
+                int(scene_number)
+            )
+        )
+
+        db.commit()
+
+    finally:
+        db.close()
+
+    save_asset(
+        project_id,
+        "scene_audio",
+        filename,
+        ""
+    )
+
+    log_activity(
+        "scene_audio_generated",
+        project_id,
+        f"Scene {scene_number}"
+    )
+
+    return str(output_path)
+
+
+# ============================================================
+# 40. GENERATE ALL SCENE AUDIO
+# ============================================================
+
+def generate_all_scene_audio(
+    project_id,
+    voice=None
+):
+    project = get_project(project_id)
+
+    if not project:
+        raise ValueError("Project not found.")
+
+    scenes = project.get("scenes", [])
+
+    if not scenes:
+        raise ValueError("No scenes found.")
+
+    results = []
+
+    for scene in scenes:
+        try:
+            path = generate_scene_audio(
+                project_id,
+                scene["scene_number"],
+                voice
+            )
+
+            results.append({
+                "scene": scene["scene_number"],
+                "success": True,
+                "file": Path(path).name
+            })
+
+        except Exception as error:
+            logger.exception(
+                "Scene audio generation failed."
+            )
+
+            results.append({
+                "scene": scene["scene_number"],
+                "success": False,
+                "error": str(error)
+            })
+
+    successful = sum(
+        1 for item in results
+        if item["success"]
+    )
+
+    if successful:
+        update_project_status(
+            project_id,
+            "audio_ready"
+        )
+
+    return {
+        "total": len(results),
+        "successful": successful,
+        "failed": len(results) - successful,
+        "results": results
+    }
+
+
+# ============================================================
+# 41. COMBINED SCRIPT AUDIO
+# ============================================================
+
+def generate_combined_audio(
+    project_id,
+    voice=None
+):
+    project = get_project(project_id)
+
+    if not project:
+        raise ValueError("Project not found.")
+
+    scenes = project.get("scenes", [])
+
+    if not scenes:
+        raise ValueError("No scenes available.")
+
+    narration_parts = []
+
+    for scene in scenes:
+        narration = clean_text(
+            scene.get("narration", ""),
+            10000
+        )
+
+        if narration:
+            narration_parts.append(narration)
+
+    combined_text = "\n\n".join(
+        narration_parts
+    )
+
+    if not combined_text:
+        raise ValueError("No narration text found.")
+
+    selected_voice = voice or project.get(
+        "voice",
+        "Hindi Male"
+    )
+
+    root = create_project_folders(project_id)
+
+    output_path = (
+        root / "audio" / "complete_voice.mp3"
+    )
+
+    run_tts(
+        combined_text,
+        output_path,
+        selected_voice
+    )
+
+    save_asset(
+        project_id,
+        "combined_audio",
+        output_path.name,
+        ""
+    )
+
+    log_activity(
+        "combined_audio_generated",
+        project_id,
+        output_path.name
+    )
+
+    return str(output_path)
+
+
+# ============================================================
+# 42. AUDIO FILE INFORMATION
+# ============================================================
+
+def get_audio_info(project_id):
+    root = project_folder(project_id)
+    audio_folder = root / "audio"
+
+    if not audio_folder.exists():
+        return []
+
+    files = []
+
+    for path in sorted(audio_folder.glob("*.mp3")):
+        files.append({
+            "name": path.name,
+            "size": path.stat().st_size,
+            "size_kb": round(
+                path.stat().st_size / 1024,
+                2
+            )
+        })
+
+    return files
+
+
+# ============================================================
+# 43. AUDIO ZIP EXPORT
+# ============================================================
+
+def create_audio_zip(project_id):
+    project = get_project(project_id)
+
+    if not project:
+        raise ValueError("Project not found.")
+
+    root = project_folder(project_id)
+    audio_folder = root / "audio"
+
+    if not audio_folder.exists():
+        raise ValueError("Audio folder does not exist.")
+
+    audio_files = list(
+        audio_folder.glob("*.mp3")
+    )
+
+    if not audio_files:
+        raise ValueError("No audio files available.")
+
+    zip_path = (
+        root / "exports" / "all_audio.zip"
+    )
+
+    zip_path.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    with zipfile.ZipFile(
+        zip_path,
+        "w",
+        compression=zipfile.ZIP_DEFLATED
+    ) as archive:
+
+        for audio_file in audio_files:
+            archive.write(
+                audio_file,
+                arcname=audio_file.name
+            )
+
+    return str(zip_path)
+
+
+# ============================================================
+# 44. AUDIO CLEANUP
+# ============================================================
+
+def cleanup_audio(project_id):
+    root = project_folder(project_id)
+    audio_folder = root / "audio"
+
+    if not audio_folder.exists():
+        return 0
+
+    removed = 0
+
+    for path in audio_folder.glob("*.tmp"):
+        try:
+            path.unlink()
+            removed += 1
+        except OSError:
+            logger.warning(
+                "Could not remove temporary audio file."
+            )
+
+    return removed
+
+
+# ============================================================
+# 45. AUDIO STATUS
+# ============================================================
+
+def audio_status(project_id):
+    project = get_project(project_id)
+
+    if not project:
+        return {
+            "success": False,
+            "error": "Project not found."
+        }
+
+    scenes = project.get("scenes", [])
+
+    completed = sum(
+        1 for scene in scenes
+        if scene.get("audio_file")
+    )
+
+    return {
+        "success": True,
+        "total_scenes": len(scenes),
+        "audio_completed": completed,
+        "audio_pending": len(scenes) - completed,
+        "percentage": round(
+            completed / len(scenes) * 100,
+            2
+        ) if scenes else 0
+    }
+
+
+# ============================================================
+# 46. AUDIO ENGINE SUMMARY
+# ============================================================
+
+def audio_engine_summary():
+    return {
+        "tts_engine": VOICE_ENGINE_NAME,
+        "available": EDGE_TTS_AVAILABLE,
+        "voice_options": VOICE_OPTIONS,
+        "scene_audio": True,
+        "combined_audio": True,
+        "audio_zip": True,
+        "audio_status": True
+    }
+
+
+# ============================================================
+# END OF PART 3
+# NEXT: VIDEO UPLOAD + FFMPEG + EXPORT SYSTEM
+# ============================================================
