@@ -2089,3 +2089,897 @@ def audio_engine_summary():
 # END OF PART 3
 # NEXT: VIDEO UPLOAD + FFMPEG + EXPORT SYSTEM
 # ============================================================
+
+# ============================================================
+# PART 4: VIDEO STUDIO, FFMPEG AND EXPORT SYSTEM
+# ============================================================
+
+# ============================================================
+# 47. VIDEO ENGINE CONFIGURATION
+# ============================================================
+
+VIDEO_ENGINE = "FFmpeg"
+
+VIDEO_WIDTH = 1280
+VIDEO_HEIGHT = 720
+VIDEO_FPS = 30
+VIDEO_CODEC = "libx264"
+VIDEO_AUDIO_CODEC = "aac"
+VIDEO_PRESET = "veryfast"
+VIDEO_CRF = 23
+
+
+def ffmpeg_path():
+    return shutil.which("ffmpeg")
+
+
+def ffprobe_path():
+    return shutil.which("ffprobe")
+
+
+def video_engine_status():
+    return {
+        "engine": VIDEO_ENGINE,
+        "ffmpeg_available": bool(ffmpeg_path()),
+        "ffprobe_available": bool(ffprobe_path()),
+        "video_width": VIDEO_WIDTH,
+        "video_height": VIDEO_HEIGHT,
+        "fps": VIDEO_FPS
+    }
+
+
+# ============================================================
+# 48. VIDEO FILE VALIDATION
+# ============================================================
+
+def validate_video_file(filename):
+    if not filename:
+        return False
+
+    return allowed_file(
+        filename,
+        ALLOWED_VIDEO_EXTENSIONS
+    )
+
+
+def validate_audio_file(filename):
+    return allowed_file(
+        filename,
+        ALLOWED_AUDIO_EXTENSIONS
+    )
+
+
+def validate_image_file(filename):
+    return allowed_file(
+        filename,
+        ALLOWED_IMAGE_EXTENSIONS
+    )
+
+
+def get_file_size(path):
+    path = Path(path)
+
+    if not path.exists():
+        return 0
+
+    return path.stat().st_size
+
+
+def format_file_size(size):
+    size = float(size)
+
+    for unit in ["B", "KB", "MB", "GB"]:
+        if size < 1024:
+            return f"{size:.2f} {unit}"
+
+        size /= 1024
+
+    return f"{size:.2f} TB"
+
+
+# ============================================================
+# 49. VIDEO UPLOAD MANAGER
+# ============================================================
+
+def upload_video_file(project_id, file_storage):
+    project = get_project(project_id)
+
+    if not project:
+        raise ValueError("Project not found.")
+
+    if not file_storage:
+        raise ValueError("No video file selected.")
+
+    original_name = clean_text(
+        file_storage.filename,
+        250
+    )
+
+    if not validate_video_file(original_name):
+        raise ValueError(
+            "Unsupported video format."
+        )
+
+    root = create_project_folders(project_id)
+    video_folder = root / "videos"
+    video_folder.mkdir(parents=True, exist_ok=True)
+
+    extension = Path(original_name).suffix.lower()
+    filename = f"{make_id()}{extension}"
+    destination = video_folder / filename
+
+    file_storage.save(str(destination))
+
+    size = get_file_size(destination)
+
+    if size == 0:
+        destination.unlink(missing_ok=True)
+        raise ValueError("Uploaded file is empty.")
+
+    db = get_db()
+
+    try:
+        db.execute(
+            """
+            INSERT INTO uploads (
+                project_id,
+                filename,
+                original_name,
+                file_type,
+                file_size,
+                created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                project_id,
+                filename,
+                original_name,
+                "video",
+                size,
+                current_time()
+            )
+        )
+
+        db.commit()
+
+    except Exception:
+        destination.unlink(missing_ok=True)
+        db.rollback()
+        raise
+
+    finally:
+        db.close()
+
+    log_activity(
+        "video_uploaded",
+        project_id,
+        filename
+    )
+
+    return {
+        "filename": filename,
+        "original_name": original_name,
+        "size": size,
+        "size_readable": format_file_size(size)
+    }
+
+
+# ============================================================
+# 50. VIDEO CLIP LIST
+# ============================================================
+
+def list_video_clips(project_id):
+    project = get_project(project_id)
+
+    if not project:
+        return []
+
+    root = project_folder(project_id)
+    video_folder = root / "videos"
+
+    if not video_folder.exists():
+        return []
+
+    clips = []
+
+    for path in sorted(video_folder.iterdir()):
+        if path.is_file() and validate_video_file(path.name):
+            clips.append({
+                "filename": path.name,
+                "size": path.stat().st_size,
+                "size_readable": format_file_size(
+                    path.stat().st_size
+                )
+            })
+
+    return clips
+
+
+# ============================================================
+# 51. VIDEO CLIP DELETE
+# ============================================================
+
+def delete_video_clip(project_id, filename):
+    project = get_project(project_id)
+
+    if not project:
+        return False
+
+    filename = safe_filename(
+        Path(filename).stem
+    ) + Path(filename).suffix.lower()
+
+    if not validate_video_file(filename):
+        return False
+
+    path = project_folder(project_id) / "videos" / filename
+
+    if not path.exists():
+        return False
+
+    path.unlink()
+
+    db = get_db()
+
+    try:
+        db.execute(
+            """
+            DELETE FROM uploads
+            WHERE project_id = ?
+            AND filename = ?
+            """,
+            (project_id, filename)
+        )
+
+        db.commit()
+
+    finally:
+        db.close()
+
+    log_activity(
+        "video_deleted",
+        project_id,
+        filename
+    )
+
+    return True
+
+
+# ============================================================
+# 52. VIDEO METADATA
+# ============================================================
+
+def get_video_metadata(path):
+    path = Path(path)
+
+    if not path.exists():
+        raise ValueError("Video file not found.")
+
+    probe = ffprobe_path()
+
+    if not probe:
+        return {
+            "available": False,
+            "filename": path.name,
+            "size": get_file_size(path),
+            "message": "FFprobe is not installed."
+        }
+
+    command = [
+        probe,
+        "-v", "error",
+        "-show_entries",
+        "format=duration,format_name,size",
+        "-show_entries",
+        "stream=codec_name,width,height,r_frame_rate",
+        "-of", "json",
+        str(path)
+    ]
+
+    result = subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        timeout=60
+    )
+
+    if result.returncode != 0:
+        raise RuntimeError(
+            "Unable to read video information."
+        )
+
+    metadata = json.loads(result.stdout)
+
+    return {
+        "available": True,
+        "filename": path.name,
+        "metadata": metadata
+    }
+
+
+# ============================================================
+# 53. VIDEO DURATION
+# ============================================================
+
+def get_video_duration(path):
+    try:
+        data = get_video_metadata(path)
+
+        if not data.get("available"):
+            return None
+
+        duration = data.get(
+            "metadata", {}
+        ).get("format", {}).get("duration")
+
+        return float(duration) if duration else None
+
+    except Exception:
+        logger.exception(
+            "Video duration detection failed."
+        )
+        return None
+
+
+# ============================================================
+# 54. FFMPEG COMMAND RUNNER
+# ============================================================
+
+def run_ffmpeg(command, timeout=1800):
+    executable = ffmpeg_path()
+
+    if not executable:
+        raise RuntimeError(
+            "FFmpeg is not installed on the server."
+        )
+
+    command = list(command)
+
+    command[0] = executable
+
+    result = subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        timeout=timeout
+    )
+
+    if result.returncode != 0:
+        logger.error(
+            "FFmpeg error: %s",
+            result.stderr[-3000:]
+        )
+
+        raise RuntimeError(
+            "FFmpeg processing failed. "
+            "Check the video format and server logs."
+        )
+
+    return result
+
+
+# ============================================================
+# 55. VIDEO NORMALIZATION
+# ============================================================
+
+def normalize_video(
+    input_path,
+    output_path,
+    width=VIDEO_WIDTH,
+    height=VIDEO_HEIGHT,
+    fps=VIDEO_FPS
+):
+    input_path = Path(input_path)
+    output_path = Path(output_path)
+
+    if not input_path.exists():
+        raise ValueError("Input video not found.")
+
+    output_path.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    command = [
+        "ffmpeg",
+        "-y",
+        "-i", str(input_path),
+        "-map", "0:v:0",
+        "-an",
+        "-vf",
+        (
+            f"scale={width}:{height}:"
+            "force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,"
+            "setsar=1"
+        ),
+        "-r", str(fps),
+        "-c:v", VIDEO_CODEC,
+        "-preset", VIDEO_PRESET,
+        "-crf", str(VIDEO_CRF),
+        "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart",
+        str(output_path)
+    ]
+
+    run_ffmpeg(command)
+
+    if not output_path.exists():
+        raise RuntimeError(
+            "Normalized video was not created."
+        )
+
+    return str(output_path)
+
+
+# ============================================================
+# 56. VIDEO CONCATENATION
+# ============================================================
+
+def merge_video_clips(
+    project_id,
+    filenames=None
+):
+    project = get_project(project_id)
+
+    if not project:
+        raise ValueError("Project not found.")
+
+    executable = ffmpeg_path()
+
+    if not executable:
+        raise RuntimeError(
+            "FFmpeg is missing. Install it on Render."
+        )
+
+    root = project_folder(project_id)
+    video_folder = root / "videos"
+    export_folder = root / "exports"
+    temp_folder = export_folder / "normalized"
+
+    export_folder.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    if filenames:
+        selected = []
+
+        for name in filenames:
+            safe_name = (
+                safe_filename(Path(name).stem)
+                + Path(name).suffix.lower()
+            )
+
+            if not validate_video_file(safe_name):
+                raise ValueError("Invalid video filename.")
+
+            path = video_folder / safe_name
+
+            if path.exists():
+                selected.append(path)
+
+    else:
+        selected = sorted(
+            path for path in video_folder.iterdir()
+            if path.is_file()
+            and validate_video_file(path.name)
+        )
+
+    if not selected:
+        raise ValueError(
+            "Upload at least one video clip first."
+        )
+
+    temp_folder.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    normalized_files = []
+
+    for index, source in enumerate(selected, start=1):
+        target = (
+            temp_folder /
+            f"clip_{index:04d}.mp4"
+        )
+
+        normalize_video(
+            source,
+            target
+        )
+
+        normalized_files.append(target)
+
+    concat_file = export_folder / "concat_list.txt"
+
+    with concat_file.open(
+        "w",
+        encoding="utf-8"
+    ) as handle:
+
+        for path in normalized_files:
+            safe_path = str(path.resolve()).replace(
+                "'", "'\\''"
+            )
+
+            handle.write(
+                f"file '{safe_path}'\n"
+            )
+
+    output_path = (
+        export_folder / "final_video.mp4"
+    )
+
+    command = [
+        "ffmpeg",
+        "-y",
+        "-f", "concat",
+        "-safe", "0",
+        "-i", str(concat_file),
+        "-an",
+        "-c:v", VIDEO_CODEC,
+        "-preset", VIDEO_PRESET,
+        "-crf", str(VIDEO_CRF),
+        "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart",
+        str(output_path)
+    ]
+
+    run_ffmpeg(command)
+
+    if not output_path.exists():
+        raise RuntimeError(
+            "Final video export failed."
+        )
+
+    update_project_status(
+        project_id,
+        "merged"
+    )
+
+    save_asset(
+        project_id,
+        "final_video",
+        output_path.name,
+        ""
+    )
+
+    log_activity(
+        "video_merged",
+        project_id,
+        output_path.name
+    )
+
+    return {
+        "filename": output_path.name,
+        "path": str(output_path),
+        "size": get_file_size(output_path),
+        "size_readable": format_file_size(
+            get_file_size(output_path)
+        )
+    }
+
+
+# ============================================================
+# 57. SUBTITLE TIME FORMAT
+# ============================================================
+
+def srt_timestamp(seconds):
+    seconds = max(0, float(seconds))
+
+    hours = int(seconds // 3600)
+    minutes = int((seconds % 3600) // 60)
+    whole_seconds = int(seconds % 60)
+    milliseconds = int(
+        (seconds - int(seconds)) * 1000
+    )
+
+    return (
+        f"{hours:02d}:"
+        f"{minutes:02d}:"
+        f"{whole_seconds:02d},"
+        f"{milliseconds:03d}"
+    )
+
+
+# ============================================================
+# 58. SRT SUBTITLE GENERATOR
+# ============================================================
+
+def generate_srt_content(scenes):
+    entries = []
+    current_time_seconds = 0
+
+    for index, scene in enumerate(scenes, start=1):
+        narration = clean_text(
+            scene.get("narration", ""),
+            5000
+        )
+
+        duration = max(
+            1,
+            int(scene.get("duration", 10))
+        )
+
+        if not narration:
+            current_time_seconds += duration
+            continue
+
+        start = current_time_seconds
+        end = current_time_seconds + duration
+
+        entries.append(
+            f"{index}\n"
+            f"{srt_timestamp(start)} --> "
+            f"{srt_timestamp(end)}\n"
+            f"{narration}\n"
+        )
+
+        current_time_seconds = end
+
+    return "\n".join(entries)
+
+
+def export_project_subtitles(project_id):
+    project = get_project(project_id)
+
+    if not project:
+        raise ValueError("Project not found.")
+
+    scenes = project.get("scenes", [])
+
+    if not scenes:
+        raise ValueError("No scenes available.")
+
+    content = generate_srt_content(scenes)
+
+    root = create_project_folders(project_id)
+    export_folder = root / "exports"
+
+    output_path = (
+        export_folder / "subtitles.srt"
+    )
+
+    output_path.write_text(
+        content,
+        encoding="utf-8"
+    )
+
+    save_asset(
+        project_id,
+        "subtitle",
+        output_path.name,
+        ""
+    )
+
+    return str(output_path)
+
+
+# ============================================================
+# 59. PROJECT STORAGE INFORMATION
+# ============================================================
+
+def project_storage_info(project_id):
+    root = project_folder(project_id)
+
+    if not root.exists():
+        return {
+            "exists": False,
+            "size": 0,
+            "files": 0
+        }
+
+    total_size = 0
+    file_count = 0
+
+    for path in root.rglob("*"):
+        if path.is_file():
+            total_size += path.stat().st_size
+            file_count += 1
+
+    return {
+        "exists": True,
+        "size": total_size,
+        "size_readable": format_file_size(total_size),
+        "files": file_count
+    }
+
+
+# ============================================================
+# 60. PROJECT BACKUP ZIP
+# ============================================================
+
+def create_project_backup(project_id):
+    project = get_project(project_id)
+
+    if not project:
+        raise ValueError("Project not found.")
+
+    root = project_folder(project_id)
+    backup_folder = root / "backups"
+
+    backup_folder.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    filename = (
+        "project_backup_"
+        + datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+        + ".zip"
+    )
+
+    output_path = backup_folder / filename
+
+    with zipfile.ZipFile(
+        output_path,
+        "w",
+        compression=zipfile.ZIP_DEFLATED
+    ) as archive:
+
+        for path in root.rglob("*"):
+            if not path.is_file():
+                continue
+
+            if backup_folder in path.parents:
+                continue
+
+            archive.write(
+                path,
+                arcname=str(path.relative_to(root))
+            )
+
+        archive.writestr(
+            "project_info.json",
+            json_dump(project)
+        )
+
+    log_activity(
+        "project_backup_created",
+        project_id,
+        filename
+    )
+
+    return str(output_path)
+
+
+# ============================================================
+# 61. EXPORT HISTORY
+# ============================================================
+
+def get_export_history(project_id):
+    db = get_db()
+
+    try:
+        rows = db.execute(
+            """
+            SELECT * FROM generated_assets
+            WHERE project_id = ?
+            ORDER BY id DESC
+            """,
+            (project_id,)
+        ).fetchall()
+
+        return [
+            dict(row)
+            for row in rows
+        ]
+
+    finally:
+        db.close()
+
+
+# ============================================================
+# 62. VIDEO STUDIO SUMMARY
+# ============================================================
+
+def video_studio_summary(project_id):
+    return {
+        "engine": video_engine_status(),
+        "clips": list_video_clips(project_id),
+        "storage": project_storage_info(project_id),
+        "exports": get_export_history(project_id)
+    }
+
+
+# ============================================================
+# 63. FUTURE FEATURE REGISTRY
+# ============================================================
+
+# These are extension points and roadmap entries.
+# They are NOT active integrations until implemented.
+
+FUTURE_FEATURES = {
+    "ai_video_generation": {
+        "status": "requires_external_provider",
+        "description": "AI-generated video clips"
+    },
+    "ai_image_generation": {
+        "status": "requires_external_provider",
+        "description": "AI-generated images"
+    },
+    "youtube_upload": {
+        "status": "requires_google_oauth",
+        "description": "Upload videos to YouTube"
+    },
+    "youtube_analytics": {
+        "status": "requires_youtube_api",
+        "description": "Channel and video analytics"
+    },
+    "automatic_captions": {
+        "status": "planned",
+        "description": "Speech recognition subtitles"
+    },
+    "translation": {
+        "status": "planned",
+        "description": "Multi-language translation"
+    },
+    "background_removal": {
+        "status": "planned",
+        "description": "Image background removal"
+    },
+    "video_scheduling": {
+        "status": "requires_youtube_api",
+        "description": "Schedule video publication"
+    },
+    "cloud_storage": {
+        "status": "requires_storage_provider",
+        "description": "Remote media storage"
+    },
+    "team_workspace": {
+        "status": "planned",
+        "description": "Multiple creator workspaces"
+    },
+    "podcast_creator": {
+        "status": "planned",
+        "description": "Podcast script and audio workflow"
+    },
+    "thumbnail_editor": {
+        "status": "planned",
+        "description": "Thumbnail composition tools"
+    },
+    "video_transitions": {
+        "status": "planned",
+        "description": "Video transition effects"
+    },
+    "video_watermark": {
+        "status": "planned",
+        "description": "Add creator watermark"
+    },
+    "batch_export": {
+        "status": "planned",
+        "description": "Export multiple projects"
+    }
+}
+
+
+def get_future_features():
+    return FUTURE_FEATURES
+
+
+# ============================================================
+# 64. VIDEO STUDIO FEATURE SUMMARY
+# ============================================================
+
+def video_feature_summary():
+    return {
+        "video_upload": True,
+        "multiple_clip_manager": True,
+        "video_metadata": True,
+        "video_normalization": True,
+        "ffmpeg_merge": bool(ffmpeg_path()),
+        "mp4_export": True,
+        "srt_subtitles": True,
+        "project_backup": True,
+        "storage_report": True,
+        "export_history": True,
+        "future_features": len(FUTURE_FEATURES)
+    }
+
+
+# ============================================================
+# END OF PART 4
+# NEXT: DASHBOARD + API ROUTES + FINAL APP RUN
+# ============================================================
