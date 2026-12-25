@@ -833,3 +833,766 @@ logger.info("Database: %s", DB_PATH)
 
 # END OF PART 1
 # NEXT: SCRIPT GENERATOR + SCENE PLANNER + AI CREATOR TOOLS
+# ============================================================
+# PART 2: SCRIPT GENERATOR AND CREATOR TOOLS
+# ============================================================
+
+# ============================================================
+# 13. SCRIPT TEMPLATES
+# ============================================================
+
+SCRIPT_TEMPLATES = {
+    "motivational": {
+        "name": "Motivational Story",
+        "intro": "आज की कहानी हमें एक महत्वपूर्ण सीख देती है।",
+        "ending": "याद रखिए, मेहनत और धैर्य से रास्ते बनते हैं।"
+    },
+    "village": {
+        "name": "Village Story",
+        "intro": "एक सुंदर से गाँव में एक नई सुबह की शुरुआत हुई।",
+        "ending": "मेरा गाँव, मेरी पहचान।"
+    },
+    "educational": {
+        "name": "Educational Video",
+        "intro": "आज हम एक नया और उपयोगी विषय समझेंगे।",
+        "ending": "जानकारी पसंद आई हो तो वीडियो साझा करें।"
+    },
+    "entertainment": {
+        "name": "Entertainment Story",
+        "intro": "आज की कहानी में एक दिलचस्प मोड़ आने वाला है।",
+        "ending": "कहानी का अगला भाग और भी रोचक होगा।"
+    },
+    "travel": {
+        "name": "Travel Video",
+        "intro": "आज हम एक खूबसूरत जगह की यात्रा पर चलेंगे।",
+        "ending": "ऐसी और यात्राओं के लिए जुड़े रहिए।"
+    },
+    "shorts": {
+        "name": "YouTube Shorts",
+        "intro": "रुकिए! आज की यह बात आपके काम आ सकती है।",
+        "ending": "ऐसी जानकारी के लिए जुड़े रहिए।"
+    }
+}
+
+
+# ============================================================
+# 14. LANGUAGE TEXT LIBRARY
+# ============================================================
+
+TEXT_LIBRARY = {
+    "Hindi": {
+        "welcome": "आपका स्वागत है।",
+        "subscribe": "चैनल को सब्सक्राइब जरूर करें।",
+        "like": "वीडियो पसंद आए तो लाइक करें।",
+        "share": "इसे अपने दोस्तों के साथ साझा करें।",
+        "comment": "अपनी राय कमेंट में लिखें।",
+        "thankyou": "वीडियो देखने के लिए धन्यवाद।"
+    },
+    "English": {
+        "welcome": "Welcome to our channel.",
+        "subscribe": "Please subscribe to our channel.",
+        "like": "Please like this video.",
+        "share": "Share this video with your friends.",
+        "comment": "Write your thoughts in the comments.",
+        "thankyou": "Thank you for watching."
+    }
+}
+
+
+def get_language_text(language, key):
+    language_data = TEXT_LIBRARY.get(
+        language,
+        TEXT_LIBRARY["Hindi"]
+    )
+
+    return language_data.get(
+        key,
+        TEXT_LIBRARY["Hindi"].get(key, "")
+    )
+
+
+# ============================================================
+# 15. TOPIC ANALYSIS
+# ============================================================
+
+def analyze_topic(topic):
+    topic = clean_text(topic, 2000)
+
+    words = [
+        word for word in re.split(r"\s+", topic)
+        if word
+    ]
+
+    return {
+        "topic": topic,
+        "word_count": len(words),
+        "character_count": len(topic),
+        "keywords": words[:15],
+        "is_empty": not bool(topic)
+    }
+
+
+# ============================================================
+# 16. VIDEO SCRIPT GENERATOR
+# ============================================================
+
+def generate_script(
+    topic,
+    language="Hindi",
+    style="motivational"
+):
+    topic = clean_text(topic, 2000)
+
+    if not topic:
+        return {
+            "success": False,
+            "error": "Please enter a video topic."
+        }
+
+    template = SCRIPT_TEMPLATES.get(
+        style,
+        SCRIPT_TEMPLATES["motivational"]
+    )
+
+    if language == "English":
+        intro = "Welcome! Today we are exploring an interesting topic."
+        body = (
+            f"In this video, we will explore {topic}. "
+            "We will understand its important points, "
+            "useful lessons and practical ideas."
+        )
+        ending = (
+            "Thank you for watching. "
+            "Please like and subscribe for more videos."
+        )
+    else:
+        intro = template["intro"]
+        body = (
+            f"आज हम {topic} के बारे में जानेंगे। "
+            f"इस विषय के महत्वपूर्ण पहलुओं को समझेंगे। "
+            f"इससे मिलने वाली सीख और उपयोगी जानकारी पर चर्चा करेंगे। "
+            f"आइए इस विषय की शुरुआत करते हैं।"
+        )
+        ending = template["ending"]
+
+    full_script = "\n\n".join([
+        intro,
+        body,
+        ending
+    ])
+
+    return {
+        "success": True,
+        "topic": topic,
+        "language": language,
+        "style": style,
+        "template": template["name"],
+        "script": full_script,
+        "word_count": len(full_script.split())
+    }
+
+
+# ============================================================
+# 17. SCRIPT SECTION GENERATOR
+# ============================================================
+
+def generate_script_sections(topic, language="Hindi"):
+    topic = clean_text(topic, 2000)
+
+    if language == "English":
+        sections = [
+            ("Introduction", f"Welcome! Today's topic is {topic}."),
+            ("Background", f"Let's understand the background of {topic}."),
+            ("Main Point", f"Here are the important points about {topic}."),
+            ("Explanation", f"Let's explore how {topic} works."),
+            ("Conclusion", f"That was our guide to {topic}.")
+        ]
+    else:
+        sections = [
+            ("शुरुआत", f"आज का विषय है {topic}।"),
+            ("परिचय", f"आइए {topic} को समझते हैं।"),
+            ("मुख्य जानकारी", f"{topic} के कुछ महत्वपूर्ण पहलू हैं।"),
+            ("विस्तार", f"अब इस विषय को थोड़ा विस्तार से समझते हैं।"),
+            ("निष्कर्ष", f"आज हमने {topic} के बारे में सीखा।")
+        ]
+
+    return [
+        {
+            "section": title,
+            "text": content
+        }
+        for title, content in sections
+    ]
+
+
+# ============================================================
+# 18. SCENE PLANNER
+# ============================================================
+
+def make_scenes(topic, count=6, language="Hindi"):
+    topic = clean_text(topic, 2000)
+
+    count = max(1, min(int(count), 100))
+
+    if language == "English":
+        scene_titles = [
+            "Opening Scene",
+            "Topic Introduction",
+            "Main Explanation",
+            "Important Details",
+            "Visual Story",
+            "Final Message"
+        ]
+    else:
+        scene_titles = [
+            "शानदार शुरुआत",
+            "विषय का परिचय",
+            "मुख्य जानकारी",
+            "महत्वपूर्ण दृश्य",
+            "रोचक कहानी",
+            "अंतिम संदेश"
+        ]
+
+    scenes = []
+
+    for index in range(count):
+        title = scene_titles[index % len(scene_titles)]
+
+        if language == "English":
+            narration = (
+                f"Welcome to scene {index + 1}. "
+                f"Today we are exploring {topic}. "
+                "Let's continue our story."
+            )
+
+            visual = (
+                f"Cinematic realistic visual for {topic}, "
+                f"scene {index + 1}, detailed environment, "
+                "smooth camera movement, natural lighting."
+            )
+        else:
+            narration = (
+                f"दृश्य {index + 1} में आपका स्वागत है। "
+                f"आज हम {topic} को आगे समझेंगे। "
+                "आइए कहानी को आगे बढ़ाते हैं।"
+            )
+
+            visual = (
+                f"{topic} पर आधारित सिनेमैटिक दृश्य, "
+                f"सीन {index + 1}, सुंदर वातावरण, "
+                "नेचुरल लाइट और स्मूथ कैमरा मूवमेंट।"
+            )
+
+        scenes.append({
+            "number": index + 1,
+            "title": title,
+            "narration": narration,
+            "visual_prompt": visual,
+            "duration": 10,
+            "audio_file": "",
+            "video_file": "",
+            "status": "pending"
+        })
+
+    return scenes
+
+
+# ============================================================
+# 19. DURATION BASED SCENE PLANNER
+# ============================================================
+
+def scenes_for_duration(duration):
+    return DURATION_OPTIONS.get(
+        duration,
+        DURATION_OPTIONS["1 Minute"]
+    )
+
+
+def generate_duration_scenes(
+    topic,
+    duration="1 Minute",
+    language="Hindi"
+):
+    count = scenes_for_duration(duration)
+
+    scenes = make_scenes(
+        topic,
+        count,
+        language
+    )
+
+    for scene in scenes:
+        scene["duration"] = 10
+
+    return scenes
+
+
+# ============================================================
+# 20. VISUAL PROMPT GENERATOR
+# ============================================================
+
+def generate_visual_prompt(
+    topic,
+    scene_number=1,
+    style="cinematic realistic",
+    aspect_ratio="16:9"
+):
+    topic = clean_text(topic, 2000)
+
+    scene_number = max(1, int(scene_number))
+
+    return (
+        f"{style}, {topic}, scene {scene_number}, "
+        "high detail, natural lighting, "
+        "professional cinematography, "
+        "balanced composition, "
+        f"{aspect_ratio} aspect ratio, "
+        "smooth camera movement, "
+        "visually clear storytelling"
+    )
+
+
+# ============================================================
+# 21. IMAGE PROMPT GENERATOR
+# ============================================================
+
+def generate_image_prompt(
+    topic,
+    style="photorealistic",
+    aspect_ratio="16:9"
+):
+    topic = clean_text(topic, 2000)
+
+    return (
+        f"{topic}, {style}, detailed background, "
+        "professional composition, natural colors, "
+        "high quality lighting, clear subject, "
+        f"{aspect_ratio} aspect ratio"
+    )
+
+
+# ============================================================
+# 22. THUMBNAIL PROMPT GENERATOR
+# ============================================================
+
+def generate_thumbnail_prompt(topic, language="Hindi"):
+    topic = clean_text(topic, 1000)
+
+    if language == "English":
+        text_instruction = (
+            "Use a short bold English headline, "
+            "large readable typography."
+        )
+    else:
+        text_instruction = (
+            "Use a short bold Hindi headline, "
+            "large readable Devanagari typography."
+        )
+
+    return (
+        f"YouTube thumbnail about {topic}, "
+        "eye-catching composition, "
+        "strong visual subject, "
+        "clear foreground and background, "
+        "professional lighting, "
+        f"{text_instruction} "
+        "16:9 landscape composition"
+    )
+
+
+# ============================================================
+# 23. YOUTUBE TITLE GENERATOR
+# ============================================================
+
+def generate_titles(topic, language="Hindi"):
+    topic = clean_text(topic, 1000)
+
+    if language == "English":
+        return [
+            f"The Complete Guide to {topic}",
+            f"Everything You Should Know About {topic}",
+            f"{topic}: Important Things to Understand",
+            f"Learn About {topic} Today",
+            f"An Interesting Story About {topic}"
+        ]
+
+    return [
+        f"{topic} की पूरी जानकारी",
+        f"{topic} के बारे में ये बातें जरूर जानें",
+        f"{topic} की रोचक कहानी",
+        f"{topic} से मिलने वाली महत्वपूर्ण सीख",
+        f"आज जानिए {topic} का सच"
+    ]
+
+
+# ============================================================
+# 24. YOUTUBE DESCRIPTION GENERATOR
+# ============================================================
+
+def generate_description(topic, language="Hindi"):
+    topic = clean_text(topic, 1000)
+
+    if language == "English":
+        return (
+            f"Welcome to our video about {topic}.\n\n"
+            "In this video, we explore useful information "
+            "and interesting points about this topic.\n\n"
+            "Subscribe for more content.\n"
+            "#YouTube #Learning #Video"
+        )
+
+    return (
+        f"इस वीडियो में हम {topic} के बारे में "
+        "महत्वपूर्ण जानकारी साझा कर रहे हैं।\n\n"
+        "वीडियो पसंद आए तो लाइक और शेयर करें। "
+        "ऐसी और वीडियो के लिए चैनल सब्सक्राइब करें।\n\n"
+        "#YouTube #Hindi #Knowledge"
+    )
+
+
+# ============================================================
+# 25. YOUTUBE TAG GENERATOR
+# ============================================================
+
+def generate_tags(topic):
+    topic = clean_text(topic, 1000)
+
+    words = [
+        word.strip(".,!?;:#")
+        for word in topic.split()
+        if word.strip(".,!?;:#")
+    ]
+
+    tags = [
+        topic,
+        "youtube",
+        "youtube video",
+        "new video",
+        "creator",
+        "video content"
+    ]
+
+    tags.extend(words)
+
+    unique_tags = []
+
+    for tag in tags:
+        if tag and tag.lower() not in [
+            item.lower() for item in unique_tags
+        ]:
+            unique_tags.append(tag)
+
+    return unique_tags[:30]
+
+
+# ============================================================
+# 26. HASHTAG GENERATOR
+# ============================================================
+
+def generate_hashtags(topic):
+    topic = clean_text(topic, 1000)
+
+    words = re.findall(r"[a-zA-Z0-9\u0900-\u097F]+", topic)
+
+    hashtags = [
+        "#" + word
+        for word in words[:8]
+        if len(word) > 1
+    ]
+
+    hashtags.extend([
+        "#YouTube",
+        "#Video",
+        "#Creator"
+    ])
+
+    return list(dict.fromkeys(hashtags))
+
+
+# ============================================================
+# 27. YOUTUBE SEO PACKAGE
+# ============================================================
+
+def generate_seo_package(topic, language="Hindi"):
+    return {
+        "titles": generate_titles(topic, language),
+        "description": generate_description(topic, language),
+        "tags": generate_tags(topic),
+        "hashtags": generate_hashtags(topic),
+        "thumbnail_prompt": generate_thumbnail_prompt(
+            topic,
+            language
+        )
+    }
+
+
+# ============================================================
+# 28. YOUTUBE SHORTS SCRIPT
+# ============================================================
+
+def generate_shorts_script(topic, language="Hindi"):
+    topic = clean_text(topic, 1000)
+
+    if language == "English":
+        parts = [
+            f"Stop scrolling! Today: {topic}.",
+            f"Here is one interesting thing about {topic}.",
+            "Remember this useful point.",
+            "Follow for more short videos."
+        ]
+    else:
+        parts = [
+            f"रुकिए! आज बात करते हैं {topic} की।",
+            f"{topic} के बारे में एक रोचक बात जानिए।",
+            "इस महत्वपूर्ण बात को याद रखिए।",
+            "ऐसी और जानकारी के लिए जुड़े रहिए।"
+        ]
+
+    return {
+        "topic": topic,
+        "format": "vertical 9:16",
+        "estimated_duration": "20-30 seconds",
+        "script": parts
+    }
+
+
+# ============================================================
+# 29. BACKGROUND MUSIC PLANNER
+# ============================================================
+
+MUSIC_STYLES = {
+    "village": "soft Indian folk instrumental",
+    "motivational": "inspiring cinematic instrumental",
+    "sad": "gentle emotional piano instrumental",
+    "travel": "uplifting travel background music",
+    "educational": "light calm background music",
+    "suspense": "subtle suspense instrumental",
+    "happy": "cheerful upbeat instrumental"
+}
+
+
+def generate_music_plan(style="motivational"):
+    style = clean_text(style, 100)
+
+    music = MUSIC_STYLES.get(
+        style,
+        MUSIC_STYLES["motivational"]
+    )
+
+    return {
+        "style": style,
+        "suggestion": music,
+        "volume": "low under narration",
+        "note": (
+            "Use music that you own or have permission to use."
+        )
+    }
+
+
+# ============================================================
+# 30. SEVEN DAY CONTENT CALENDAR
+# ============================================================
+
+def generate_content_calendar(channel_topic):
+    channel_topic = clean_text(channel_topic, 1000)
+
+    ideas = [
+        "Introduction video",
+        "Interesting facts",
+        "Short story",
+        "Behind the scenes",
+        "Educational video",
+        "Audience question",
+        "Weekly highlights"
+    ]
+
+    calendar = []
+
+    start = date.today()
+
+    for index, idea in enumerate(ideas):
+        calendar.append({
+            "day": index + 1,
+            "date": (start + timedelta(days=index)).isoformat(),
+            "idea": idea,
+            "channel_topic": channel_topic
+        })
+
+    return calendar
+
+
+# ============================================================
+# 31. SIX PART VILLAGE STORY
+# ============================================================
+
+def generate_village_story():
+    story = [
+        {
+            "scene": 1,
+            "title": "गाँव की सुबह",
+            "description": (
+                "सूरज की पहली किरणें गाँव के खेतों "
+                "और घरों को रोशन करती हैं।"
+            )
+        },
+        {
+            "scene": 2,
+            "title": "गाँव की जिंदगी",
+            "description": (
+                "बच्चे स्कूल जाते हैं और गाँव के लोग "
+                "अपने रोजमर्रा के काम शुरू करते हैं।"
+            )
+        },
+        {
+            "scene": 3,
+            "title": "गाँव का परिवार",
+            "description": (
+                "परिवार के लोग मिलकर दिन की शुरुआत "
+                "करते हैं और एक-दूसरे की मदद करते हैं।"
+            )
+        },
+        {
+            "scene": 4,
+            "title": "किसानों की मेहनत",
+            "description": (
+                "किसान खेतों में मेहनत करते हैं। "
+                "ट्रैक्टर खेतों में चलता है।"
+            )
+        },
+        {
+            "scene": 5,
+            "title": "सुंदर गाँव की शाम",
+            "description": (
+                "सूरज ढलता है और गाँव में "
+                "एक सुंदर सुनहरी शाम दिखाई देती है।"
+            )
+        },
+        {
+            "scene": 6,
+            "title": "मेरा गाँव मेरी पहचान",
+            "description": (
+                "गाँव की संस्कृति, अपनापन और "
+                "परंपराएँ हमारी पहचान हैं।"
+            )
+        }
+    ]
+
+    return story
+
+
+# ============================================================
+# 32. CREATOR ASSISTANT
+# ============================================================
+
+def creator_assistant(message):
+    message = clean_text(message, 3000)
+
+    if not message:
+        return "कृपया अपना सवाल लिखें।"
+
+    lower = message.lower()
+
+    if "title" in lower or "टाइटल" in message:
+        return "अपने वीडियो का मुख्य विषय बताइए। मैं टाइटल के सुझाव बना सकता हूँ।"
+
+    if "thumbnail" in lower or "थंबनेल" in message:
+        return "वीडियो का विषय बताइए। मैं Thumbnail Prompt बना सकता हूँ।"
+
+    if "script" in lower or "स्क्रिप्ट" in message:
+        return "अपना वीडियो विषय लिखिए। मैं एक शुरुआती स्क्रिप्ट तैयार कर सकता हूँ।"
+
+    if "seo" in lower:
+        return "वीडियो का विषय देकर SEO पैकेज तैयार करें।"
+
+    if "shorts" in lower:
+        return "YouTube Shorts के लिए छोटा विषय लिखिए।"
+
+    return (
+        "YouTube AI Studio Creator Assistant में आपका स्वागत है। "
+        "आप Script, SEO, Thumbnail, Shorts और Video Planning "
+        "के लिए अपने विषय का नाम लिख सकते हैं।"
+    )
+
+
+# ============================================================
+# 33. SCENE PROMPT PACKAGE
+# ============================================================
+
+def generate_scene_prompt_package(topic, count=6):
+    scenes = make_scenes(topic, count)
+
+    package = []
+
+    for scene in scenes:
+        package.append({
+            "number": scene["number"],
+            "title": scene["title"],
+            "voice_over": scene["narration"],
+            "image_prompt": scene["visual_prompt"],
+            "video_prompt": (
+                scene["visual_prompt"]
+                + " cinematic motion, smooth transitions"
+            )
+        })
+
+    return package
+
+
+# ============================================================
+# 34. SCRIPT FILE EXPORT
+# ============================================================
+
+def export_script_text(project_id, script):
+    root = create_project_folders(project_id)
+
+    filename = (
+        "script_"
+        + datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+        + ".txt"
+    )
+
+    path = root / "scripts" / filename
+
+    path.write_text(
+        clean_text(script, 100000),
+        encoding="utf-8"
+    )
+
+    save_asset(
+        project_id,
+        "script",
+        filename,
+        script
+    )
+
+    return str(path)
+
+
+# ============================================================
+# 35. CREATOR TOOLS SUMMARY
+# ============================================================
+
+def creator_tools_summary():
+    return {
+        "script_generator": True,
+        "scene_planner": True,
+        "visual_prompts": True,
+        "image_prompts": True,
+        "thumbnail_prompts": True,
+        "title_generator": True,
+        "description_generator": True,
+        "tag_generator": True,
+        "hashtag_generator": True,
+        "seo_package": True,
+        "shorts_script": True,
+        "music_planner": True,
+        "content_calendar": True,
+        "village_story": True,
+        "creator_assistant": True
+    }
+
+
+# ============================================================
+# END OF PART 2
+# NEXT: AUDIO ENGINE + EDGE TTS + ZIP EXPORT
+# ============================================================
