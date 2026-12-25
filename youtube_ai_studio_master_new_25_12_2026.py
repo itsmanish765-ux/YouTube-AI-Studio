@@ -4483,6 +4483,399 @@ def internal_server_error(error):
 # 90. FINAL APPLICATION START
 # ============================================================
 
+# ============================================================
+# PART 6: SYSTEM DIAGNOSTICS, SECURITY AND DEPLOYMENT CHECKS
+# ============================================================
+
+import sys
+import platform
+import importlib.util
+
+
+# ============================================================
+# 91. SERVER CONFIGURATION
+# ============================================================
+
+APP_VERSION = "6.0.0"
+
+APP_CONFIG = {
+    "name": "YouTube AI Studio PRO",
+    "version": APP_VERSION,
+    "environment": (
+        "Render"
+        if os.environ.get("RENDER")
+        else "Standard Python"
+    ),
+    "debug": False,
+    "upload_limit_mb": 500
+}
+
+app.config["MAX_CONTENT_LENGTH"] = (
+    APP_CONFIG["upload_limit_mb"] * 1024 * 1024
+)
+
+app.config["DEBUG"] = False
+
+
+# ============================================================
+# 92. SECURITY HEADERS
+# ============================================================
+
+@app.after_request
+def add_security_headers(response):
+
+    response.headers["X-Content-Type-Options"] = "nosniff"
+
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+
+    response.headers["Referrer-Policy"] = (
+        "strict-origin-when-cross-origin"
+    )
+
+    response.headers["Permissions-Policy"] = (
+        "camera=(), microphone=(), geolocation=()"
+    )
+
+    response.headers["Cache-Control"] = (
+        "no-store"
+    )
+
+    return response
+
+
+# ============================================================
+# 93. PYTHON ENVIRONMENT CHECK
+# ============================================================
+
+def python_environment_check():
+
+    return {
+        "python_version": platform.python_version(),
+        "python_implementation": (
+            platform.python_implementation()
+        ),
+        "operating_system": platform.system(),
+        "platform": platform.platform(),
+        "minimum_version_ok": (
+            sys.version_info >= (3, 9)
+        )
+    }
+
+
+# ============================================================
+# 94. PACKAGE AVAILABILITY CHECK
+# ============================================================
+
+def package_availability_check():
+
+    packages = [
+        "flask",
+        "edge_tts",
+        "sqlite3",
+        "json",
+        "zipfile",
+        "asyncio"
+    ]
+
+    results = {}
+
+    for package in packages:
+
+        try:
+            results[package] = (
+                importlib.util.find_spec(package)
+                is not None
+            )
+
+        except (ImportError, ValueError):
+            results[package] = False
+
+    return results
+
+
+# ============================================================
+# 95. DATABASE CONNECTION CHECK
+# ============================================================
+
+def database_connection_check():
+
+    try:
+        db = get_db()
+
+        try:
+            db.execute("SELECT 1").fetchone()
+
+        finally:
+            db.close()
+
+        return {
+            "available": True,
+            "status": "connected"
+        }
+
+    except Exception as error:
+
+        logger.exception(
+            "Database connection check failed."
+        )
+
+        return {
+            "available": False,
+            "status": "error",
+            "message": str(error)[:300]
+        }
+
+
+# ============================================================
+# 96. MEDIA ENGINE CHECK
+# ============================================================
+
+def media_engine_check():
+
+    return {
+        "ffmpeg": {
+            "available": bool(ffmpeg_path())
+        },
+        "ffprobe": {
+            "available": bool(ffprobe_path())
+        },
+        "text_to_speech": {
+            "available": bool(EDGE_TTS_AVAILABLE)
+        },
+        "video_codec": VIDEO_CODEC,
+        "audio_codec": VIDEO_AUDIO_CODEC,
+        "resolution": (
+            f"{VIDEO_WIDTH}x{VIDEO_HEIGHT}"
+        ),
+        "fps": VIDEO_FPS
+    }
+
+
+# ============================================================
+# 97. SYSTEM DIAGNOSTICS
+# ============================================================
+
+def get_system_diagnostics():
+
+    database = database_connection_check()
+
+    return {
+        "application": APP_CONFIG,
+        "python": python_environment_check(),
+        "packages": package_availability_check(),
+        "database": database,
+        "media": media_engine_check(),
+        "checks": {
+            "database_ready": database["available"],
+            "ffmpeg_ready": bool(ffmpeg_path()),
+            "tts_ready": bool(EDGE_TTS_AVAILABLE)
+        }
+    }
+
+
+# ============================================================
+# 98. SYSTEM STATUS API
+# ============================================================
+
+@app.route(
+    "/api/system/diagnostics",
+    methods=["GET"]
+)
+def system_diagnostics_api():
+
+    try:
+
+        result = get_system_diagnostics()
+
+        return api_success(
+            json_safe(result),
+            "System diagnostics completed."
+        )
+
+    except Exception as error:
+
+        logger.exception(
+            "System diagnostics failed."
+        )
+
+        return api_error(
+            str(error),
+            500
+        )
+
+
+# ============================================================
+# 99. READINESS CHECK API
+# ============================================================
+
+@app.route(
+    "/api/system/ready",
+    methods=["GET"]
+)
+def system_ready_api():
+
+    database = database_connection_check()
+
+    ready = database["available"]
+
+    return api_success({
+        "ready": ready,
+        "database": database["available"],
+        "ffmpeg": bool(ffmpeg_path()),
+        "tts": bool(EDGE_TTS_AVAILABLE)
+    }, "Readiness check completed.")
+
+
+# ============================================================
+# 100. APPLICATION INFORMATION API
+# ============================================================
+
+@app.route(
+    "/api/system/info",
+    methods=["GET"]
+)
+def system_info_api():
+
+    return api_success({
+        "application": APP_CONFIG["name"],
+        "version": APP_VERSION,
+        "environment": APP_CONFIG["environment"],
+        "debug": False,
+        "upload_limit_mb": (
+            APP_CONFIG["upload_limit_mb"]
+        ),
+        "video_engine": VIDEO_ENGINE
+    })
+
+
+# ============================================================
+# 101. UPLOAD LIMIT INFORMATION
+# ============================================================
+
+@app.route(
+    "/api/system/limits",
+    methods=["GET"]
+)
+def system_limits_api():
+
+    return api_success({
+        "maximum_upload_mb": (
+            APP_CONFIG["upload_limit_mb"]
+        ),
+        "supported_video_formats": sorted(
+            ALLOWED_VIDEO_EXTENSIONS
+        ),
+        "supported_audio_formats": sorted(
+            ALLOWED_AUDIO_EXTENSIONS
+        ),
+        "supported_image_formats": sorted(
+            ALLOWED_IMAGE_EXTENSIONS
+        )
+    })
+
+
+# ============================================================
+# 102. APPLICATION FEATURE STATUS
+# ============================================================
+
+def get_application_feature_status():
+
+    return {
+        "project_management": True,
+        "script_generation": True,
+        "scene_generation": True,
+        "voice_generation": bool(EDGE_TTS_AVAILABLE),
+        "audio_zip_export": True,
+        "video_upload": True,
+        "video_merge": bool(ffmpeg_path()),
+        "subtitle_export": True,
+        "project_backup": True,
+        "seo_tools": True,
+        "shorts_script": True,
+        "thumbnail_prompts": True,
+        "content_calendar": True,
+        "village_story_generator": True,
+        "youtube_direct_upload": False,
+        "external_ai_video_generation": False
+    }
+
+
+@app.route(
+    "/api/system/features",
+    methods=["GET"]
+)
+def system_features_api():
+
+    return api_success(
+        get_application_feature_status()
+    )
+
+
+# ============================================================
+# 103. DEPLOYMENT CHECKLIST
+# ============================================================
+
+def get_deployment_checklist():
+
+    database = database_connection_check()
+
+    return {
+        "flask_app_available": app is not None,
+        "database_connected": database["available"],
+        "ffmpeg_installed": bool(ffmpeg_path()),
+        "ffprobe_installed": bool(ffprobe_path()),
+        "edge_tts_installed": bool(EDGE_TTS_AVAILABLE),
+        "debug_disabled": not app.debug,
+        "upload_limit_configured": (
+            app.config.get("MAX_CONTENT_LENGTH")
+            is not None
+        ),
+        "python_version_supported": (
+            sys.version_info >= (3, 9)
+        )
+    }
+
+
+@app.route(
+    "/api/system/deployment-check",
+    methods=["GET"]
+)
+def deployment_check_api():
+
+    try:
+
+        result = get_deployment_checklist()
+
+        passed = sum(
+            1 for value in result.values()
+            if value is True
+        )
+
+        total = len(result)
+
+        return api_success({
+            "checks": result,
+            "passed": passed,
+            "total": total,
+            "all_passed": passed == total
+        }, "Deployment checklist completed.")
+
+    except Exception as error:
+
+        logger.exception(
+            "Deployment checklist failed."
+        )
+
+        return api_error(
+            str(error),
+            500
+        )
+
+
+# ============================================================
+# 104. FINAL APPLICATION START
+# ============================================================
+
 if __name__ == "__main__":
 
     port = int(
@@ -4490,11 +4883,22 @@ if __name__ == "__main__":
     )
 
     logger.info(
-        "Starting YouTube AI Studio PRO on port %s",
-        port
+        "Starting %s version %s",
+        APP_CONFIG["name"],
+        APP_VERSION
     )
 
     app.run(
+        host="0.0.0.0",
+        port=port,
+        debug=False
+    )
+
+
+# ============================================================
+# END OF PART 6
+# END OF MASTER BACKUP FILE
+# ============================================================
         host="0.0.0.0",
         port=port,
         debug=False
