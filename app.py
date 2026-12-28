@@ -130,7 +130,10 @@ def clean_text(value, limit=5000):
     return str(value or "").strip()[:limit]
 
 
-def project_file(folder, project_id, filename):
+def project_file(project_id, filename, folder=None):
+    folder = folder or BASE
+    folder.mkdir(parents=True, exist_ok=True)
+
     return folder / (
         safe_id(project_id) + "_" + secure_filename(filename)
     )
@@ -469,10 +472,10 @@ def get_topic(data):
 
 
 def make_project_scenes(topic, duration, language):
-    try:
-        return make_scenes(topic, duration, language)
-    except TypeError:
-        return make_scenes(topic, duration)
+    scene_count = DURATIONS.get(
+        str(duration), DURATIONS["1"]
+    )
+    return make_scenes(topic, scene_count, language)
 
 
 def get_scene_text(scene):
@@ -595,8 +598,7 @@ def generate():
 
     scenes = make_project_scenes(topic, duration, language)
 
-    project_id = uuid.uuid4().hex
-    project = {
+    save_project(project_id, project)
         "id": project_id,
         "channel": channel,
         "topic": topic,
@@ -979,7 +981,7 @@ def upload_videos():
             saved_files.append(target_name)
 
         project["video_clips"] = saved_files
-        save_project(project)
+save_project(project_id, project)
 
         return jsonify({
             "success": True,
