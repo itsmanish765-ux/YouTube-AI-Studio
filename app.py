@@ -1,7 +1,6 @@
-
 # ============================================================
 # YOUTUBE AI STUDIO PRO - MASTER EDITION
-# PART 1 OF 3
+# PART 1 OF 5
 # BASE SETUP + DATABASE + AGENTS + PRIVACY + VOICE
 # ============================================================
 
@@ -17,6 +16,7 @@ import shutil
 import logging
 import asyncio
 import subprocess
+import secrets
 
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -63,10 +63,9 @@ app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024
 app.config["JSON_SORT_KEYS"] = False
 
-app.secret_key = os.environ.get(
-    "SECRET_KEY",
-    "youtube-ai-studio-local-secret-change-me"
-)
+# Use a deployment-provided key when available. The random fallback avoids
+# shipping a predictable secret; set SECRET_KEY in Render for stable sessions.
+app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 
 logging.basicConfig(level=logging.INFO)
 
@@ -210,7 +209,13 @@ def safe_filename(value):
         value
     )
 
-    return value[:150]
+    value = value[:150].strip(".")
+
+    # Never allow an empty name or path-navigation components.
+    if value in ("", ".", ".."):
+        return "file"
+
+    return value
 
 
 def save_project(project_id, project):
@@ -272,9 +277,8 @@ def get_project(project_id):
     if not project_id:
         return None
 
-    if project_id in PROJECTS:
-        return PROJECTS[project_id]
-
+    # Do not return the worker-local cache here. Render/Gunicorn may run
+    # multiple workers, and another worker may have updated the database.
     connection = get_db()
 
     row = connection.execute(
@@ -605,6 +609,9 @@ def get_audio_path(project_id, scene_number):
 
     scene_number = int(scene_number)
 
+    if scene_number < 1:
+        raise ValueError("Scene number must be a positive integer")
+
     filename = (
         f"{project_id}_scene_{scene_number:02d}.mp3"
     )
@@ -662,13 +669,11 @@ def generate_audio(
 
 # ============================================================
 # END OF PART 1
-# PART 2 WILL CONTINUE BELOW THIS CODE
+# PART 2 OF 5 WILL CONTINUE BELOW THIS CODE
 # ============================================================
-
 # ============================================================
-# YOUTUBE AI STUDIO PRO - MASTER EDITION
-# PART 2 OF 3
-# PROJECT GENERATOR + CREATOR TOOLS + API ROUTES
+# PART 2 OF 5
+# PROJECT GENERATOR + PROJECT ROUTES + AUDIO + CREATOR TOOLS
 # ============================================================
 
 # ============================================================
@@ -687,18 +692,30 @@ def make_scenes(topic, duration="1", language="English"):
         "10": 30
     }.get(duration, 6)
 
+    language = clean_text(language, "English").lower()
     scenes = []
 
     for number in range(1, scene_count + 1):
 
-        scenes.append({
-            "scene_number": number,
-            "title": f"Scene {number}: {topic}",
-            "text": (
+        if language.startswith("hindi") or language.startswith("hi"):
+            narration = (
+                f"दृश्य {number} में आपका स्वागत है। "
+                f"आज हम {topic} के बारे में जानेंगे। "
+                "आइए, इस विषय की कुछ रोचक बातें समझते हैं।"
+            )
+            scene_title = f"दृश्य {number}: {topic}"
+        else:
+            narration = (
                 f"Welcome to scene {number}. "
                 f"Today we are exploring {topic}. "
                 "Let's discover something interesting together."
-            ),
+            )
+            scene_title = f"Scene {number}: {topic}"
+
+        scenes.append({
+            "scene_number": number,
+            "title": scene_title,
+            "text": narration,
             "image_prompt": (
                 f"Cinematic realistic visual about {topic}, "
                 f"scene {number}, high quality, 16:9, "
@@ -786,6 +803,9 @@ def generate():
     voice = clean_text(
         data.get("voice") or "Hindi Male"
     )
+
+    if voice not in VOICE_OPTIONS:
+        voice = "Hindi Male"
 
     project_id = uuid.uuid4().hex
 
@@ -915,6 +935,9 @@ def scene_audio(project_id):
         "Hindi Male"
     )
 
+    if voice not in VOICE_OPTIONS:
+        voice = "Hindi Male"
+
     audio_path = get_audio_path(
         project_id,
         scene_number
@@ -960,6 +983,9 @@ def generate_all_audio(project_id):
         data.get("voice") or project.get("voice"),
         "Hindi Male"
     )
+
+    if voice not in VOICE_OPTIONS:
+        voice = "Hindi Male"
 
     generated = []
 
@@ -1186,597 +1212,10 @@ def shorts_tool():
 
 
 # ============================================================
-# 13. BACKGROUND MUSIC PLANNER
+# END OF PART 2 OF 5
+# PART 3 WILL CONTINUE WITH MUSIC, CALENDAR, STORY, AGENTS,
+# VIDEO UPLOAD/MERGE, BACKUP AND HEALTH API ROUTES.
 # ============================================================
-
-@app.route("/tools/music", methods=["POST"])
-def music_tool():
-
-    data = get_json()
-
-    mood = clean_text(
-        data.get("mood") or "Cinematic"
-    )
-
-    return jsonify({
-        "success": True,
-        "mood": mood,
-        "music_provider": MUSIC_PROVIDER,
-        "message": (
-            "Music plan created. No music file is generated "
-            "unless a music provider is configured."
-        )
-    })
-
-
-# ============================================================
-# 14. CONTENT CALENDAR
-# ============================================================
-
-@app.route("/tools/calendar", methods=["POST"])
-def calendar_tool():
-
-    data = get_json()
-
-    topic = get_topic(data)
-
-    try:
-        days = int(data.get("days", 7))
-    except (TypeError, ValueError):
-        days = 7
-
-    days = max(1, min(days, 30))
-
-    calendar = []
-
-    for day in range(days):
-
-        date_value = (
-            datetime.now() + timedelta(days=day)
-        ).strftime("%Y-%m-%d")
-
-        calendar.append({
-            "day": day + 1,
-            "date": date_value,
-            "topic": f"{topic} - Part {day + 1}",
-            "format": (
-                "Short" if day % 2 == 0
-                else "Long Video"
-            )
-        })
-
-    return jsonify({
-        "success": True,
-        "calendar": calendar
-    })
-
-
-# ============================================================
-# 15. VILLAGE STORY MODE
-# ============================================================
-
-def village_story(topic, language="Hindi"):
-
-    topic = clean_text(
-        topic,
-        "Beautiful Indian Village"
-    )
-
-    scenes = []
-
-    story_parts = [
-        "सुबह का सुंदर गाँव",
-        "खेतों में मेहनत करते किसान",
-        "गाँव की गलियाँ और घर",
-        "परिवार और गाँव की परंपराएँ",
-        "शाम का शांत वातावरण",
-        "गाँव की खूबसूरत यादें"
-    ]
-
-    for index, part in enumerate(
-        story_parts,
-        start=1
-    ):
-
-        scenes.append({
-            "scene_number": index,
-            "title": part,
-            "text": (
-                f"{topic}। {part}। "
-                "यह हमारे गाँव की सुंदर कहानी है।"
-            ),
-            "image_prompt": (
-                f"Realistic Indian village scene, {part}, "
-                "cinematic photography, 16:9, no text."
-            )
-        })
-
-    return {
-        "title": topic,
-        "language": language,
-        "scenes": scenes
-    }
-
-
-@app.route("/tools/village", methods=["POST"])
-def village_tool():
-
-    data = get_json()
-
-    topic = get_topic(data)
-
-    return jsonify({
-        "success": True,
-        "story": village_story(topic)
-    })
-
-
-# ============================================================
-# 16. CREATOR ASSISTANT
-# ============================================================
-
-@app.route("/tools/assistant", methods=["POST"])
-def creator_assistant():
-
-    data = get_json()
-
-    question = clean_text(
-        data.get("question")
-        or data.get("message")
-    )
-
-    if not question:
-        return jsonify({
-            "success": False,
-            "error": "Question is required."
-        }), 400
-
-    result = agent_reply(
-        "Master Agent",
-        question
-    )
-
-    return jsonify(result)
-
-
-# ============================================================
-# 17. AGENT CHAT
-# ============================================================
-
-@app.route("/agents/chat", methods=["POST"])
-def agents_chat():
-
-    data = get_json()
-
-    agent_name = clean_text(
-        data.get("agent")
-        or "master"
-    )
-
-    message = clean_text(
-        data.get("message")
-        or data.get("question")
-    )
-
-    if not message:
-        return jsonify({
-            "success": False,
-            "error": "Message is required."
-        }), 400
-
-    result = agent_reply(
-        agent_name,
-        message
-    )
-
-    save_agent_task(
-        "",
-        result["agent"],
-        message,
-        result["reply"]
-    )
-
-    return jsonify(result)
-
-
-# ============================================================
-# 18. AGENT LIST
-# ============================================================
-
-@app.route("/agents", methods=["GET"])
-def agents_list():
-
-    return jsonify({
-        "success": True,
-        "agents": AGENTS
-    })
-
-
-# ============================================================
-# 19. VIDEO UPLOAD
-# ============================================================
-
-@app.route("/upload-videos", methods=["POST"])
-def upload_videos():
-
-    project_id = clean_text(
-        request.form.get("project_id")
-    )
-
-    if not project_id:
-        return jsonify({
-            "success": False,
-            "error": "Project ID is required."
-        }), 400
-
-    project, error_response = project_or_error(project_id)
-
-    if error_response:
-        return error_response
-
-    files = request.files.getlist("videos")
-
-    if not files:
-        return jsonify({
-            "success": False,
-            "error": "No video files selected."
-        }), 400
-
-    saved_files = []
-
-    for index, uploaded_file in enumerate(
-        files,
-        start=1
-    ):
-
-        if not uploaded_file or not uploaded_file.filename:
-            continue
-
-        original_name = safe_filename(
-            uploaded_file.filename
-        )
-
-        if not original_name.lower().endswith(
-            (".mp4", ".mov", ".webm", ".mkv")
-        ):
-            continue
-
-        filename = (
-            f"{project_id}_clip_{index:02d}_"
-            f"{original_name}"
-        )
-
-        destination = VIDEO_DIR / filename
-
-        uploaded_file.save(destination)
-
-        saved_files.append(filename)
-
-    if not saved_files:
-        return jsonify({
-            "success": False,
-            "error": "No valid video files uploaded."
-        }), 400
-
-    project["video_clips"] = saved_files
-
-    save_project(project_id, project)
-
-    return jsonify({
-        "success": True,
-        "message": "Videos uploaded successfully.",
-        "files": saved_files
-    })
-
-
-# ============================================================
-# 20. VIDEO FILE SERVING
-# ============================================================
-
-@app.route("/video/<path:filename>", methods=["GET"])
-def serve_video(filename):
-
-    return send_from_directory(
-        str(VIDEO_DIR),
-        safe_filename(filename)
-    )
-
-
-# ============================================================
-# 21. VIDEO MERGE
-# ============================================================
-
-@app.route("/merge/<project_id>", methods=["POST"])
-def merge_video(project_id):
-
-    project, error_response = project_or_error(project_id)
-
-    if error_response:
-        return error_response
-
-    clips = project.get("video_clips", [])
-
-    if not clips:
-        return jsonify({
-            "success": False,
-            "error": "No video clips uploaded."
-        }), 400
-
-    ffmpeg = shutil.which("ffmpeg")
-
-    if not ffmpeg:
-        return jsonify({
-            "success": False,
-            "error": "FFmpeg is not installed on this server."
-        }), 500
-
-    valid_paths = []
-
-    for filename in clips:
-
-        path = VIDEO_DIR / safe_filename(filename)
-
-        if path.exists() and path.is_file():
-            valid_paths.append(path)
-
-    if not valid_paths:
-        return jsonify({
-            "success": False,
-            "error": "No valid video files found."
-        }), 404
-
-    list_file = OUTPUT_DIR / (
-        safe_filename(project_id) + "_concat.txt"
-    )
-
-    output_file = OUTPUT_DIR / (
-        safe_filename(project_id) + "_final.mp4"
-    )
-
-    try:
-
-        with open(
-            list_file,
-            "w",
-            encoding="utf-8"
-        ) as file:
-
-            for path in valid_paths:
-
-                safe_path = str(path.resolve()).replace(
-                    "'", "'\\''"
-                )
-
-                file.write(
-                    f"file '{safe_path}'\n"
-                )
-
-        command = [
-            ffmpeg,
-            "-y",
-            "-f",
-            "concat",
-            "-safe",
-            "0",
-            "-i",
-            str(list_file),
-            "-c",
-            "copy",
-            str(output_file)
-        ]
-
-        result = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=600
-        )
-
-        if result.returncode != 0:
-
-            logger.error(result.stderr[-3000:])
-
-            return jsonify({
-                "success": False,
-                "error": "FFmpeg could not merge these clips."
-            }), 500
-
-        project["final_video"] = output_file.name
-        project["status"] = "Video merged"
-
-        save_project(project_id, project)
-
-        return jsonify({
-            "success": True,
-            "message": "Video merge completed.",
-            "final_video": output_file.name,
-            "download_url": (
-                f"/download/{output_file.name}"
-            )
-        })
-
-    except subprocess.TimeoutExpired:
-
-        return jsonify({
-            "success": False,
-            "error": "Video merge timed out."
-        }), 504
-
-    except Exception:
-
-        logger.exception("Video merge failed")
-
-        return jsonify({
-            "success": False,
-            "error": "Unexpected video merge error."
-        }), 500
-
-
-# ============================================================
-# 22. FINAL VIDEO DOWNLOAD
-# ============================================================
-
-@app.route("/download/<path:filename>", methods=["GET"])
-def download_final_video(filename):
-
-    filename = safe_filename(filename)
-
-    path = OUTPUT_DIR / filename
-
-    if not path.exists() or not path.is_file():
-        return jsonify({
-            "success": False,
-            "error": "File not found."
-        }), 404
-
-    return send_file(
-        path,
-        as_attachment=True,
-        download_name=filename
-    )
-
-
-# ============================================================
-# 23. PROJECT BACKUP EXPORT
-# ============================================================
-
-@app.route("/project/<project_id>/backup", methods=["GET"])
-def project_backup(project_id):
-
-    project, error_response = project_or_error(project_id)
-
-    if error_response:
-        return error_response
-
-    buffer = io.BytesIO()
-
-    with zipfile.ZipFile(
-        buffer,
-        "w",
-        zipfile.ZIP_DEFLATED
-    ) as archive:
-
-        archive.writestr(
-            "project.json",
-            json.dumps(
-                project,
-                ensure_ascii=False,
-                indent=2
-            )
-        )
-
-        for folder in [
-            AUDIO_DIR,
-            VIDEO_DIR,
-            IMAGE_DIR
-        ]:
-
-            for path in folder.glob("*"):
-
-                if (
-                    path.is_file()
-                    and project_id in path.name
-                ):
-
-                    archive.write(
-                        path,
-                        arcname=f"{folder.name}/{path.name}"
-                    )
-
-    buffer.seek(0)
-
-    return send_file(
-        buffer,
-        mimetype="application/zip",
-        as_attachment=True,
-        download_name=f"{project_id}_backup.zip"
-    )
-
-
-# ============================================================
-# 24. PRIVACY NOTES API
-# ============================================================
-
-@app.route("/privacy/notes", methods=["GET"])
-def privacy_notes_api():
-
-    return jsonify({
-        "success": True,
-        "notes": get_privacy_notes()
-    })
-
-
-@app.route("/privacy/notes", methods=["POST"])
-def privacy_notes_add():
-
-    data = get_json()
-
-    result = privacy_secretary(
-        data.get("category", "general"),
-        data.get("message", "")
-    )
-
-    return jsonify(result)
-
-
-# ============================================================
-# 25. HEALTH AND STATUS API
-# ============================================================
-
-@app.route("/health", methods=["GET"])
-def health():
-
-    return jsonify({
-        "success": True,
-        "status": "healthy",
-        "app": APP_NAME,
-        "version": APP_VERSION,
-        "database": "connected",
-        "text_provider": TEXT_PROVIDER,
-        "image_provider": IMAGE_PROVIDER,
-        "music_provider": MUSIC_PROVIDER,
-        "video_provider": VIDEO_PROVIDER,
-        "timestamp": datetime.now().isoformat()
-    })
-
-
-@app.route("/api/status", methods=["GET"])
-def api_status():
-
-    return jsonify({
-        "success": True,
-        "app": APP_NAME,
-        "version": APP_VERSION,
-        "agents": len(AGENTS),
-        "projects": len(get_all_projects()),
-        "voice_options": list(VOICE_OPTIONS.keys()),
-        "features": [
-            "Project Generator",
-            "Scene Planner",
-            "Voice Studio",
-            "Audio ZIP",
-            "Thumbnail",
-            "Image Prompt",
-            "SEO",
-            "Shorts",
-            "Music Planner",
-            "Calendar",
-            "Village Story",
-            "Creator Assistant",
-            "Agent Chat",
-            "Video Upload",
-            "Video Merge",
-            "Project Backup",
-            "Privacy Secretary"
-        ]
-    })
-
-
-# ============================================================
-# END OF PART 2
-# PART 3 WILL CONTAIN THE DASHBOARD HTML + JAVASCRIPT
-# ============================================================
-
 # ============================================================
 # YOUTUBE AI STUDIO PRO - MASTER EDITION
 # PART 3 OF 3
@@ -2347,555 +1786,904 @@ async function generateProject() {
 
         show("generatorResult", error.message);
         setStatus("Project creation failed.");
-    }
-}
-
-async function loadProjects() {
-
-    try {
-
-        const data = await api("/projects");
-
-        const element = document.getElementById("projectsList");
-
-        element.innerHTML = "";
-
-        if (!data.projects.length) {
-            element.textContent = "No projects found.";
-            return;
-        }
-
-        data.projects.forEach(project => {
-
-            const card = document.createElement("div");
-            card.className = "scene";
-
-            const title = document.createElement("strong");
-            title.textContent = project.title || project.topic;
-
-            const details = document.createElement("p");
-            details.textContent =
-                "Project ID: " + project.id +
-                " | Duration: " + project.duration;
-
-            const button = document.createElement("button");
-            button.textContent = "Open Project";
-
-            button.onclick = () => {
-
-                currentProjectId = project.id;
-
-                document.getElementById("sceneProject").value = project.id;
-                document.getElementById("audioProject").value = project.id;
-                document.getElementById("uploadProject").value = project.id;
-                document.getElementById("mergeProject").value = project.id;
-                document.getElementById("backupProject").value = project.id;
-
-                loadProject();
-            };
-
-            card.append(title, details, button);
-            element.appendChild(card);
-        });
-
-    } catch (error) {
-
-        show("projectsList", error.message);
-    }
-}
-
-async function loadProject() {
-
-    const id = document.getElementById("sceneProject").value.trim();
-
-    if (!id) {
-        alert("Enter Project ID.");
-        return;
-    }
-
-    try {
-
-        const data = await api("/project/" + encodeURIComponent(id));
-
-        currentProjectId = id;
-
-        const element = document.getElementById("sceneResult");
-
-        element.innerHTML = "";
-
-        const scenes = data.project.scenes || [];
-
-        scenes.forEach((scene, index) => {
-
-            const card = document.createElement("div");
-            card.className = "scene";
-
-            const heading = document.createElement("h3");
-            heading.textContent =
-                "Scene " + (index + 1) + ": " + scene.title;
-
-            const narration = document.createElement("p");
-            narration.textContent = scene.text || "";
-
-            const button = document.createElement("button");
-            button.textContent = "Generate Scene Audio";
-
-            button.onclick = () => generateSceneAudio(id, index + 1);
-
-            card.append(heading, narration, button);
-
-            if (scene.audio_file) {
-
-                const audio = document.createElement("audio");
-                audio.controls = true;
-                audio.src = "/audio/" + encodeURIComponent(scene.audio_file);
-
-                card.appendChild(audio);
-            }
-
-            element.appendChild(card);
-        });
-
-        if (!scenes.length) {
-            element.textContent = "No scenes found.";
-        }
-
-        setStatus("Project loaded.");
-
-    } catch (error) {
-
-        show("sceneResult", error.message);
-    }
-}
-
-async function generateSceneAudio(id, number) {
-
-    try {
-
-        setStatus("Generating scene audio...");
-
-        await api(
-            "/project/" + encodeURIComponent(id) + "/scene-audio",
-            jsonOptions({
-                scene_number: number,
-                voice: document.getElementById("voice").value
-            })
-        );
-
-        setStatus("Scene audio generated.");
-
-        loadProject();
-
-    } catch (error) {
-
-        setStatus(error.message);
-    }
-}
-
-async function generateAllAudio() {
-
-    const id = document.getElementById("sceneProject").value.trim();
-
-    if (!id) {
-        alert("Enter Project ID.");
-        return;
-    }
-
-    try {
-
-        setStatus("Generating all audio. Please wait...");
-
-        const data = await api(
-            "/project/" + encodeURIComponent(id) + "/generate-all-audio",
-            jsonOptions({
-                voice: document.getElementById("voice").value
-            })
-        );
-
-        show("sceneResult", data);
-
-        setStatus("All available scene audio generated.");
-
-        loadProject();
-
-    } catch (error) {
-
-        show("sceneResult", error.message);
-        setStatus("Audio generation failed.");
-    }
-}
-
-function downloadAudioZip() {
-
-    const id = document.getElementById("audioProject").value.trim();
-
-    if (!id) {
-        alert("Enter Project ID.");
-        return;
-    }
-
-    window.location.href =
-        "/project/" + encodeURIComponent(id) + "/audio-zip";
-}
-
-async function makeThumbnail() {
-
-    try {
-
-        const data = await api(
-            "/tools/thumbnail",
-            jsonOptions({
-                topic: document.getElementById("thumbnailTopic").value
-            })
-        );
-
-        show("thumbnailResult", data);
-
-    } catch (error) {
-        show("thumbnailResult", error.message);
-    }
-}
-
-async function makeImagePrompt() {
-
-    try {
-
-        const data = await api(
-            "/tools/image-prompt",
-            jsonOptions({
-                topic: document.getElementById("imageTopic").value
-            })
-        );
-
-        show("imageResult", data);
-
-    } catch (error) {
-        show("imageResult", error.message);
-    }
-}
-
-async function makeSEO() {
-
-    try {
-
-        const data = await api(
-            "/tools/seo",
-            jsonOptions({
-                topic: document.getElementById("seoTopic").value
-            })
-        );
-
-        show("seoResult", data);
-
-    } catch (error) {
-        show("seoResult", error.message);
-    }
-}
-
-async function makeShorts() {
-
-    try {
-
-        const data = await api(
-            "/tools/shorts",
-            jsonOptions({
-                topic: document.getElementById("shortsTopic").value
-            })
-        );
-
-        show("shortsResult", data);
-
-    } catch (error) {
-        show("shortsResult", error.message);
-    }
-}
-
-async function makeMusicPlan() {
-
-    try {
-
-        const data = await api(
-            "/tools/music",
-            jsonOptions({
-                mood: document.getElementById("musicMood").value
-            })
-        );
-
-        show("musicResult", data);
-
-    } catch (error) {
-        show("musicResult", error.message);
-    }
-}
-
-async function makeCalendar() {
-
-    try {
-
-        const data = await api(
-            "/tools/calendar",
-            jsonOptions({
-                topic: document.getElementById("calendarTopic").value,
-                days: document.getElementById("calendarDays").value
-            })
-        );
-
-        show("calendarResult", data.calendar);
-
-    } catch (error) {
-        show("calendarResult", error.message);
-    }
-}
-
-async function makeVillageStory() {
-
-    try {
-
-        const data = await api(
-            "/tools/village",
-            jsonOptions({
-                topic: document.getElementById("villageTopic").value
-            })
-        );
-
-        show("villageResult", data.story);
-
-    } catch (error) {
-        show("villageResult", error.message);
-    }
-}
-
-async function askAssistant() {
-
-    try {
-
-        const data = await api(
-            "/tools/assistant",
-            jsonOptions({
-                question: document.getElementById("assistantQuestion").value
-            })
-        );
-
-        show("assistantResult", data);
-
-    } catch (error) {
-        show("assistantResult", error.message);
-    }
-}
-
-async function chatAgent() {
-
-    try {
-
-        const data = await api(
-            "/agents/chat",
-            jsonOptions({
-                agent: document.getElementById("agentName").value,
-                message: document.getElementById("agentMessage").value
-            })
-        );
-
-        show("agentResult", data);
-
-    } catch (error) {
-        show("agentResult", error.message);
-    }
-}
-
-async function uploadVideos() {
-
-    const id = document.getElementById("uploadProject").value.trim();
-
-    const files = document.getElementById("videoFiles").files;
-
-    if (!id || !files.length) {
-        alert("Enter Project ID and select video files.");
-        return;
-    }
-
-    if (!confirm("Upload the selected video files to this project?")) {
-        return;
-    }
-
-    const form = new FormData();
-
-    form.append("project_id", id);
-
-    for (const file of files) {
-        form.append("videos", file);
-    }
-
-    try {
-
-        setStatus("Uploading selected videos...");
-
-        const data = await api(
-            "/upload-videos",
-            {
-                method: "POST",
-                body: form
-            }
-        );
-
-        show("uploadResult", data);
-
-        setStatus("Video upload completed.");
-
-    } catch (error) {
-
-        show("uploadResult", error.message);
-        setStatus("Video upload failed.");
-    }
-}
-
-async function mergeVideo() {
-
-    const id = document.getElementById("mergeProject").value.trim();
-
-    if (!id) {
-        alert("Enter Project ID.");
-        return;
-    }
-
-    if (!confirm("Merge uploaded video clips into one video?")) {
-        return;
-    }
-
-    try {
-
-        setStatus("Merging video clips...");
-
-        const data = await api(
-            "/merge/" + encodeURIComponent(id),
-            jsonOptions({})
-        );
-
-        const element = document.getElementById("mergeResult");
-
-        element.innerHTML = "";
-
-        const message = document.createElement("p");
-        message.textContent = data.message;
-
-        const link = document.createElement("a");
-        link.href = data.download_url;
-        link.textContent = "Download Final Video";
-        link.style.color = "#93c5fd";
-        link.download = "";
-
-        element.append(message, link);
-
-        setStatus("Video merge completed.");
-
-    } catch (error) {
-
-        show("mergeResult", error.message);
-        setStatus("Video merge failed.");
-    }
-}
-
-function downloadBackup() {
-
-    const id = document.getElementById("backupProject").value.trim();
-
-    if (!id) {
-        alert("Enter Project ID.");
-        return;
-    }
-
-    window.location.href =
-        "/project/" + encodeURIComponent(id) + "/backup";
-}
-
-async function savePrivacy() {
-
-    try {
-
-        const data = await api(
-            "/privacy/notes",
-            jsonOptions({
-                category: document.getElementById("privacyCategory").value,
-                message: document.getElementById("privacyMessage").value
-            })
-        );
-
-        show("privacyResult", data);
-
-    } catch (error) {
-        show("privacyResult", error.message);
-    }
-}
-
-async function loadPrivacy() {
-
-    try {
-
-        const data = await api("/privacy/notes");
-
-        show("privacyResult", data.notes);
-
-    } catch (error) {
-        show("privacyResult", error.message);
-    }
-}
-
-async function checkHealth() {
-
-    try {
-
-        const data = await api("/health");
-
-        show("healthResult", data);
-
-    } catch (error) {
-        show("healthResult", error.message);
-    }
-}
-
-async function checkStatus() {
-
-    try {
-
-        const data = await api("/api/status");
-
-        show("healthResult", data);
-
-    } catch (error) {
-        show("healthResult", error.message);
-    }
-}
-
-</script>
-
-</body>
-</html>
-"""
+    # ============================================================
+# YOUTUBE AI STUDIO PRO - MASTER EDITION
+# PART 4 OF 5
+# MUSIC • CALENDAR • VILLAGE STORY • AGENTS
+# VIDEO UPLOAD • VIDEO MERGE • BACKUP • HEALTH
+# ============================================================
+
+from datetime import timedelta
+from flask import send_file, send_from_directory
 
 
 # ============================================================
-# 2. HOME PAGE ROUTE
+# 1. BACKGROUND MUSIC PLANNER
 # ============================================================
 
-@app.route("/", methods=["GET"])
-def home():
+@app.route("/tools/music", methods=["POST"])
+def music_tool():
 
-    return render_template_string(
-        DASHBOARD_HTML
+    data = request.get_json(silent=True) or {}
+
+    mood = clean_text(data.get("mood"), "Cinematic")
+
+    suggestions = {
+        "Cinematic": "Cinematic orchestral background music.",
+        "Emotional": "Soft emotional piano and ambient music.",
+        "Peaceful": "Calm nature-inspired instrumental music.",
+        "Energetic": "Upbeat instrumental background music.",
+        "Technology": "Modern electronic ambient background music."
+    }
+
+    description = suggestions.get(
+        mood,
+        "Instrumental background music matching the selected mood."
+    )
+
+    return jsonify({
+        "success": True,
+        "mood": mood,
+        "suggestion": description,
+        "music_provider": globals().get(
+            "MUSIC_PROVIDER", "not_configured"
+        ),
+        "message": (
+            "Music plan created. An actual music file is not "
+            "generated unless a music provider is configured."
+        )
+    })
+
+
+# ============================================================
+# 2. CONTENT CALENDAR
+# ============================================================
+
+@app.route("/tools/calendar", methods=["POST"])
+def calendar_tool():
+
+    data = request.get_json(silent=True) or {}
+
+    topic = clean_text(
+        data.get("topic"),
+        "AI and Future Technology"
+    )
+
+    try:
+        days = int(data.get("days", 7))
+    except (TypeError, ValueError):
+        days = 7
+
+    days = max(1, min(days, 30))
+
+    calendar = []
+
+    for day in range(days):
+
+        date_value = (
+            datetime.now() + timedelta(days=day)
+        ).strftime("%Y-%m-%d")
+
+        calendar.append({
+            "day": day + 1,
+            "date": date_value,
+            "topic": f"{topic} - Part {day + 1}",
+            "title": f"{topic}: Episode {day + 1}",
+            "format": (
+                "Short" if day % 2 == 0
+                else "Long Video"
+            )
+        })
+
+    return jsonify({
+        "success": True,
+        "topic": topic,
+        "days": days,
+        "calendar": calendar,
+        "message": "Content calendar created."
+    })
+
+
+# ============================================================
+# 3. VILLAGE STORY MODE
+# ============================================================
+
+def village_story(topic, language="Hindi"):
+
+    topic = clean_text(
+        topic,
+        "Beautiful Indian Village"
+    )
+
+    language = clean_text(language, "Hindi")
+
+    if language.lower() == "english":
+
+        story_parts = [
+            "A beautiful village morning",
+            "Farmers working in green fields",
+            "Village streets and traditional homes",
+            "Family life and village traditions",
+            "A peaceful village evening",
+            "Beautiful memories of village life"
+        ]
+
+        scenes = []
+
+        for index, part in enumerate(story_parts, start=1):
+
+            scenes.append({
+                "scene_number": index,
+                "title": part,
+                "text": (
+                    f"{topic}. {part}. "
+                    "This is a beautiful story of village life."
+                ),
+                "image_prompt": (
+                    f"Realistic Indian village scene, {part}, "
+                    "cinematic photography, 16:9, no text."
+                )
+            })
+
+    else:
+
+        story_parts = [
+            "सुबह का सुंदर गाँव",
+            "खेतों में मेहनत करते किसान",
+            "गाँव की गलियाँ और घर",
+            "परिवार और गाँव की परंपराएँ",
+            "शाम का शांत वातावरण",
+            "गाँव की खूबसूरत यादें"
+        ]
+
+        scenes = []
+
+        for index, part in enumerate(story_parts, start=1):
+
+            scenes.append({
+                "scene_number": index,
+                "title": part,
+                "text": (
+                    f"{topic}। {part}। "
+                    "यह हमारे गाँव की सुंदर कहानी है।"
+                ),
+                "image_prompt": (
+                    f"Realistic Indian village scene, {part}, "
+                    "cinematic photography, 16:9, no text."
+                )
+            })
+
+    return {
+        "title": topic,
+        "language": language,
+        "scenes": scenes
+    }
+
+
+@app.route("/tools/village", methods=["POST"])
+def village_tool():
+
+    data = request.get_json(silent=True) or {}
+
+    topic = clean_text(
+        data.get("topic"),
+        "Beautiful Indian Village"
+    )
+
+    language = clean_text(
+        data.get("language"),
+        "Hindi"
+    )
+
+    return jsonify({
+        "success": True,
+        "story": village_story(topic, language)
+    })
+
+
+# ============================================================
+# 4. CREATOR ASSISTANT
+# ============================================================
+
+@app.route("/tools/assistant", methods=["POST"])
+def creator_assistant():
+
+    data = request.get_json(silent=True) or {}
+
+    question = clean_text(
+        data.get("question") or data.get("message")
+    )
+
+    if not question:
+        return jsonify({
+            "success": False,
+            "error": "Question is required."
+        }), 400
+
+    result = agent_reply("Master Agent", question)
+
+    return jsonify(result)
+
+
+# ============================================================
+# 5. AGENT CHAT
+# ============================================================
+
+@app.route("/agents/chat", methods=["POST"])
+def agents_chat():
+
+    data = request.get_json(silent=True) or {}
+
+    agent_name = clean_text(
+        data.get("agent"),
+        "master"
+    )
+
+    message = clean_text(
+        data.get("message") or data.get("question")
+    )
+
+    if not message:
+        return jsonify({
+            "success": False,
+            "error": "Message is required."
+        }), 400
+
+    result = agent_reply(agent_name, message)
+
+    save_agent_task(
+        "",
+        result.get("agent", agent_name),
+        message,
+        result.get("reply", "")
+    )
+
+    return jsonify(result)
+
+
+# ============================================================
+# 6. AGENT LIST
+# ============================================================
+
+@app.route("/agents", methods=["GET"])
+def agents_list():
+
+    return jsonify({
+        "success": True,
+        "agents": AGENTS
+    })
+
+
+# ============================================================
+# 7. VIDEO UPLOAD
+# ============================================================
+
+@app.route("/upload-videos", methods=["POST"])
+def upload_videos():
+
+    project_id = clean_text(
+        request.form.get("project_id")
+    )
+
+    if not project_id:
+        return jsonify({
+            "success": False,
+            "error": "Project ID is required."
+        }), 400
+
+    project, error_response = project_or_error(project_id)
+
+    if error_response:
+        return error_response
+
+    uploaded_files = request.files.getlist("videos")
+
+    if not uploaded_files:
+        return jsonify({
+            "success": False,
+            "error": "No video files selected."
+        }), 400
+
+    allowed_extensions = (
+        ".mp4",
+        ".mov",
+        ".webm",
+        ".mkv"
+    )
+
+    saved_files = []
+
+    for uploaded_file in uploaded_files:
+
+        if not uploaded_file or not uploaded_file.filename:
+            continue
+
+        original_name = safe_filename(
+            uploaded_file.filename
+        )
+
+        if not original_name.lower().endswith(
+            allowed_extensions
+        ):
+            continue
+
+        unique_name = (
+            safe_filename(project_id)
+            + "_"
+            + uuid.uuid4().hex[:12]
+            + "_"
+            + original_name
+        )
+
+        destination = VIDEO_DIR / unique_name
+
+        uploaded_file.save(destination)
+
+        saved_files.append(unique_name)
+
+    if not saved_files:
+        return jsonify({
+            "success": False,
+            "error": "No valid video files uploaded."
+        }), 400
+
+    existing_clips = project.get("video_clips", [])
+
+    if not isinstance(existing_clips, list):
+        existing_clips = []
+
+    project["video_clips"] = existing_clips + saved_files
+
+    save_project(project_id, project)
+
+    return jsonify({
+        "success": True,
+        "message": "Videos uploaded successfully.",
+        "files": saved_files,
+        "total_clips": len(project["video_clips"])
+    })
+
+
+# ============================================================
+# 8. VIDEO FILE SERVING
+# ============================================================
+
+@app.route("/video/<path:filename>", methods=["GET"])
+def serve_video(filename):
+
+    filename = safe_filename(filename)
+
+    path = VIDEO_DIR / filename
+
+    if not path.exists() or not path.is_file():
+        return jsonify({
+            "success": False,
+            "error": "Video file not found."
+        }), 404
+
+    return send_from_directory(
+        str(VIDEO_DIR),
+        filename
     )
 
 
 # ============================================================
-# 3. ROOT HEALTH CHECK
+# 9. VIDEO MERGE
 # ============================================================
 
-@app.route("/favicon.ico", methods=["GET"])
-def favicon():
+@app.route("/merge/<project_id>", methods=["POST"])
+def merge_video(project_id):
 
-    return "", 204
+    project, error_response = project_or_error(project_id)
+
+    if error_response:
+        return error_response
+
+    clips = project.get("video_clips", [])
+
+    if not isinstance(clips, list) or not clips:
+        return jsonify({
+            "success": False,
+            "error": "No video clips uploaded."
+        }), 400
+
+    ffmpeg = shutil.which("ffmpeg")
+
+    if not ffmpeg:
+        return jsonify({
+            "success": False,
+            "error": "FFmpeg is not installed on this server."
+        }), 503
+
+    valid_paths = []
+
+    for filename in clips:
+
+        safe_name = safe_filename(filename)
+
+        path = VIDEO_DIR / safe_name
+
+        if path.exists() and path.is_file():
+            valid_paths.append(path.resolve())
+
+    if not valid_paths:
+        return jsonify({
+            "success": False,
+            "error": "No valid video files found."
+        }), 404
+
+    safe_project_id = safe_filename(project_id)
+
+    list_file = OUTPUT_DIR / (
+        safe_project_id + "_concat.txt"
+    )
+
+    output_file = OUTPUT_DIR / (
+        safe_project_id + "_final.mp4"
+    )
+
+    try:
+
+        with open(
+            list_file,
+            "w",
+            encoding="utf-8"
+        ) as file:
+
+            for path in valid_paths:
+
+                safe_path = str(path).replace(
+                    "'",
+                    "'\\''"
+                )
+
+                file.write(
+                    f"file '{safe_path}'\n"
+                )
+
+        command = [
+            ffmpeg,
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            str(list_file),
+            "-c",
+            "copy",
+            str(output_file)
+        ]
+
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=600
+        )
+
+        if result.returncode != 0:
+
+            logger.error(
+                result.stderr[-3000:]
+            )
+
+            return jsonify({
+                "success": False,
+                "error": (
+                    "FFmpeg could not merge these clips. "
+                    "The clips may have incompatible formats."
+                )
+            }), 500
+
+        project["final_video"] = output_file.name
+        project["status"] = "Video merged"
+
+        save_project(project_id, project)
+
+        return jsonify({
+            "success": True,
+            "message": "Video merge completed.",
+            "final_video": output_file.name,
+            "download_url": (
+                f"/download/{output_file.name}"
+            )
+        })
+
+    except subprocess.TimeoutExpired:
+
+        return jsonify({
+            "success": False,
+            "error": "Video merge timed out."
+        }), 504
+
+    except Exception:
+
+        logger.exception("Video merge failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Unexpected video merge error."
+        }), 500
 
 
 # ============================================================
-# 4. APPLICATION STARTUP
+# 10. FINAL VIDEO DOWNLOAD
+# ============================================================
+
+@app.route("/download/<path:filename>", methods=["GET"])
+def download_final_video(filename):
+
+    filename = safe_filename(filename)
+
+    path = OUTPUT_DIR / filename
+
+    if not path.exists() or not path.is_file():
+        return jsonify({
+            "success": False,
+            "error": "File not found."
+        }), 404
+
+    return send_file(
+        path,
+        as_attachment=True,
+        download_name=filename
+    )
+
+
+# ============================================================
+# 11. PROJECT BACKUP EXPORT
+# ============================================================
+
+@app.route("/project/<project_id>/backup", methods=["GET"])
+def project_backup(project_id):
+
+    project, error_response = project_or_error(project_id)
+
+    if error_response:
+        return error_response
+
+    buffer = io.BytesIO()
+
+    with zipfile.ZipFile(
+        buffer,
+        "w",
+        zipfile.ZIP_DEFLATED
+    ) as archive:
+
+        archive.writestr(
+            "project.json",
+            json.dumps(
+                project,
+                ensure_ascii=False,
+                indent=2
+            )
+        )
+
+        safe_project_id = safe_filename(project_id)
+
+        for folder in (
+            AUDIO_DIR,
+            VIDEO_DIR,
+            IMAGE_DIR
+        ):
+
+            if not folder.exists():
+                continue
+
+            for path in folder.iterdir():
+
+                if (
+                    path.is_file()
+                    and safe_project_id in path.name
+                ):
+
+                    archive.write(
+                        path,
+                        arcname=(
+                            f"{folder.name}/{path.name}"
+                        )
+                    )
+
+    buffer.seek(0)
+
+    return send_file(
+        buffer,
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name=(
+            safe_filename(project_id) + "_backup.zip"
+        )
+    )
+
+
+# ============================================================
+# 12. PRIVACY NOTES API
+# ============================================================
+
+@app.route("/privacy/notes", methods=["GET"])
+def privacy_notes_api():
+
+    return jsonify({
+        "success": True,
+        "notes": get_privacy_notes()
+    })
+
+
+@app.route("/privacy/notes", methods=["POST"])
+def privacy_notes_add():
+
+    data = request.get_json(silent=True) or {}
+
+    result = privacy_secretary(
+        data.get("category", "general"),
+        data.get("message", "")
+    )
+
+    return jsonify(result)
+
+
+# ============================================================
+# 13. HEALTH API
+# ============================================================
+
+@app.route("/health", methods=["GET"])
+def health():
+
+    return jsonify({
+        "success": True,
+        "status": "healthy",
+        "app": globals().get(
+            "APP_NAME",
+            "YouTube AI Studio PRO"
+        ),
+        "version": globals().get(
+            "APP_VERSION",
+            "1.0"
+        ),
+        "database": "connected",
+        "text_provider": globals().get(
+            "TEXT_PROVIDER",
+            "template"
+        ),
+        "image_provider": globals().get(
+            "IMAGE_PROVIDER",
+            "not_configured"
+        ),
+        "music_provider": globals().get(
+            "MUSIC_PROVIDER",
+            "not_configured"
+        ),
+        "video_provider": globals().get(
+            "VIDEO_PROVIDER",
+            "not_configured"
+        ),
+        "timestamp": datetime.now().isoformat()
+    })
+
+
+# ============================================================
+# 14. API STATUS
+# ============================================================
+
+@app.route("/api/status", methods=["GET"])
+def api_status():
+
+    return jsonify({
+        "success": True,
+        "app": globals().get(
+            "APP_NAME",
+            "YouTube AI Studio PRO"
+        ),
+        "version": globals().get(
+            "APP_VERSION",
+            "1.0"
+        ),
+        "agents": len(AGENTS),
+        "projects": len(get_all_projects()),
+        "voice_options": list(VOICE_OPTIONS.keys()),
+        "features": [
+            "Project Generator",
+            "Scene Planner",
+            "Voice Studio",
+            "Audio ZIP",
+            "Thumbnail",
+            "Image Prompt",
+            "SEO",
+            "Shorts",
+            "Music Planner",
+            "Calendar",
+            "Village Story",
+            "Creator Assistant",
+            "Agent Chat",
+            "Video Upload",
+            "Video Merge",
+            "Project Backup",
+            "Privacy Secretary",
+            "System Health"
+        ]
+    })
+
+
+# ============================================================
+# END OF PART 4
+# PART 5 WILL COMPLETE THE APP
+# ============================================================
+# ============================================================
+# YOUTUBE AI STUDIO PRO - MASTER EDITION
+# PART 5 OF 5
+# FINAL CONFIGURATION • ERROR HANDLING • APP STARTUP
+# ============================================================
+
+import os
+import logging
+from datetime import datetime
+
+
+# ============================================================
+# 1. APP INFORMATION
+# ============================================================
+
+APP_NAME = "YouTube AI Studio PRO"
+APP_VERSION = "5.0"
+
+app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024
+
+app.config["JSON_AS_ASCII"] = False
+
+app.secret_key = os.environ.get(
+    "SECRET_KEY",
+    secrets.token_hex(32)
+)
+
+
+# ============================================================
+# 2. LOGGING CONFIGURATION
+# ============================================================
+
+if "logger" not in globals():
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s"
+    )
+
+    logger = logging.getLogger(APP_NAME)
+
+
+# ============================================================
+# 3. PRIVACY NOTES FALLBACK
+# ============================================================
+
+if "get_privacy_notes" not in globals():
+
+    def get_privacy_notes():
+
+        try:
+
+            connection = sqlite3.connect(DB_PATH)
+            connection.row_factory = sqlite3.Row
+
+            rows = connection.execute(
+                "SELECT * FROM privacy_notes ORDER BY rowid DESC"
+            ).fetchall()
+
+            connection.close()
+
+            return [
+                dict(row)
+                for row in rows
+            ]
+
+        except Exception:
+
+            logger.exception(
+                "Could not load privacy notes"
+            )
+
+            return []
+
+
+# ============================================================
+# 4. GLOBAL ERROR HANDLERS
+# ============================================================
+
+@app.errorhandler(404)
+def page_not_found(error):
+
+    if request.path.startswith("/api/") or request.is_json:
+
+        return jsonify({
+            "success": False,
+            "error": "Requested resource was not found."
+        }), 404
+
+    return (
+        "Page not found.",
+        404
+    )
+
+
+@app.errorhandler(413)
+def upload_too_large(error):
+
+    return jsonify({
+        "success": False,
+        "error": "Upload is too large. Maximum upload size is 500 MB."
+    }), 413
+
+
+@app.errorhandler(500)
+def internal_server_error(error):
+
+    logger.exception(
+        "Internal server error"
+    )
+
+    return jsonify({
+        "success": False,
+        "error": "Internal server error. Please try again."
+    }), 500
+
+
+# ============================================================
+# 5. FINAL FOLDER CHECK
+# ============================================================
+
+for folder in (
+    DATA_DIR,
+    AUDIO_DIR,
+    VIDEO_DIR,
+    IMAGE_DIR,
+    OUTPUT_DIR,
+    BACKUP_DIR,
+    UPLOAD_DIR
+):
+
+    Path(folder).mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+
+# ============================================================
+# 6. FINAL DATABASE INITIALIZATION
+# ============================================================
+
+try:
+
+    init_db()
+
+    logger.info(
+        "Database initialization completed."
+    )
+
+except Exception:
+
+    logger.exception(
+        "Database initialization failed."
+    )
+
+    raise
+
+
+# ============================================================
+# 7. FINAL APPLICATION INFORMATION
+# ============================================================
+
+logger.info(
+    "%s version %s is ready.",
+    APP_NAME,
+    APP_VERSION
+)
+
+logger.info(
+    "Application folders initialized."
+)
+
+
+# ============================================================
+# 8. LOCAL DEVELOPMENT STARTUP
 # ============================================================
 
 if __name__ == "__main__":
@@ -2912,6 +2700,6 @@ if __name__ == "__main__":
 
 
 # ============================================================
-# END OF PART 3
-# YOUTUBE AI STUDIO PRO - MASTER EDITION
+# END OF PART 5 OF 5
+# YOUTUBE AI STUDIO PRO
 # ============================================================
