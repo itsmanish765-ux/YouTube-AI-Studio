@@ -297,11 +297,18 @@ def current_timestamp():
 PROJECTS = {}
 
 
-def save_project(project_id, project):
+
+def save_project(project_id, project=None):
     """Save a project in SQLite and the local cache."""
+
+    # Support both one-argument and two-argument calls.
+    if project is None and isinstance(project_id, dict):
+        project = project_id
+        project_id = project.get("id")
 
     if not project_id or not isinstance(project, dict):
         raise ValueError("Invalid project data")
+        
 
     project_id = clean_text(project_id)
 
