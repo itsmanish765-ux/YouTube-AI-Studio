@@ -1,3 +1,4 @@
+
 # ============================================================
 # YOUTUBE AI STUDIO PRO - MASTER EDITION
 # PART 1 OF 5
@@ -63,8 +64,6 @@ app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024
 app.config["JSON_SORT_KEYS"] = False
 
-# Use a deployment-provided key when available. The random fallback avoids
-# shipping a predictable secret; set SECRET_KEY in Render for stable sessions.
 app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 
 logging.basicConfig(level=logging.INFO)
@@ -163,7 +162,6 @@ def init_database():
         ON agent_tasks(project_id);
     """)
 
-    # Migrate older databases safely.
     columns = [
         row["name"]
         for row in connection.execute(
@@ -211,7 +209,6 @@ def safe_filename(value):
 
     value = value[:150].strip(".")
 
-    # Never allow an empty name or path-navigation components.
     if value in ("", ".", ".."):
         return "file"
 
@@ -277,8 +274,6 @@ def get_project(project_id):
     if not project_id:
         return None
 
-    # Do not return the worker-local cache here. Render/Gunicorn may run
-    # multiple workers, and another worker may have updated the database.
     connection = get_db()
 
     row = connection.execute(
@@ -671,7 +666,7 @@ def generate_audio(
 # END OF PART 1
 # PART 2 OF 5 WILL CONTINUE BELOW THIS CODE
 # ============================================================
-# ============================================================
+
 # PART 2 OF 5
 # PROJECT GENERATOR + PROJECT ROUTES + AUDIO + CREATOR TOOLS
 # ============================================================
@@ -1213,581 +1208,10 @@ def shorts_tool():
 
 # ============================================================
 # END OF PART 2 OF 5
-# PART 3 WILL CONTINUE WITH MUSIC, CALENDAR, STORY, AGENTS,
-# VIDEO UPLOAD/MERGE, BACKUP AND HEALTH API ROUTES.
-# ============================================================
-# ============================================================
-# YOUTUBE AI STUDIO PRO - MASTER EDITION
-# PART 3 OF 3
-# COMPLETE DASHBOARD + HTML + JAVASCRIPT
-# ============================================================
-
-# ============================================================
-# 1. MAIN DASHBOARD
-# ============================================================
-
-DASHBOARD_HTML = r"""
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>YouTube AI Studio PRO</title>
-
-<style>
-* {
-    box-sizing: border-box;
-}
-
-body {
-    margin: 0;
-    background: #101522;
-    color: #f1f5f9;
-    font-family: Arial, sans-serif;
-}
-
-header {
-    padding: 22px 15px;
-    text-align: center;
-    background: linear-gradient(120deg,#182c50,#40266c);
-}
-
-header h1 {
-    margin: 0;
-    font-size: 25px;
-}
-
-header p {
-    color: #cbd5e1;
-    font-size: 13px;
-}
-
-.container {
-    max-width: 1100px;
-    margin: auto;
-    padding: 14px;
-}
-
-.card {
-    background: #1c2638;
-    border: 1px solid #344258;
-    border-radius: 12px;
-    padding: 16px;
-    margin-bottom: 15px;
-}
-
-h2 {
-    font-size: 19px;
-    margin-top: 0;
-    color: #93c5fd;
-}
-
-h3 {
-    font-size: 15px;
-}
-
-input, select, textarea {
-    width: 100%;
-    background: #101827;
-    color: white;
-    border: 1px solid #475569;
-    border-radius: 7px;
-    padding: 12px;
-    margin: 7px 0 12px;
-    font-size: 14px;
-}
-
-textarea {
-    min-height: 90px;
-    resize: vertical;
-}
-
-button {
-    background: #2563eb;
-    color: white;
-    border: 0;
-    padding: 11px 14px;
-    border-radius: 7px;
-    margin: 4px 3px 4px 0;
-    font-size: 13px;
-    cursor: pointer;
-}
-
-button.secondary {
-    background: #475569;
-}
-
-button.green {
-    background: #15803d;
-}
-
-button.orange {
-    background: #b45309;
-}
-
-button.red {
-    background: #b91c1c;
-}
-
-button:disabled {
-    opacity: .5;
-    cursor: not-allowed;
-}
-
-.grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit,minmax(220px,1fr));
-    gap: 12px;
-}
-
-.result {
-    background: #0b1220;
-    border: 1px solid #334155;
-    border-radius: 8px;
-    padding: 12px;
-    margin-top: 12px;
-    overflow-wrap: anywhere;
-}
-
-.small {
-    color: #94a3b8;
-    font-size: 12px;
-}
-
-.status {
-    padding: 10px;
-    border-radius: 7px;
-    background: #172554;
-    margin: 10px 0;
-    overflow-wrap: anywhere;
-}
-
-.scene {
-    border: 1px solid #475569;
-    padding: 12px;
-    border-radius: 8px;
-    margin: 10px 0;
-}
-
-.scene p {
-    line-height: 1.5;
-}
-
-audio {
-    width: 100%;
-    margin-top: 8px;
-}
-
-footer {
-    text-align: center;
-    color: #94a3b8;
-    padding: 25px;
-    font-size: 12px;
-}
-
-@media(max-width:500px) {
-    header h1 {
-        font-size: 21px;
-    }
-
-    .container {
-        padding: 9px;
-    }
-
-    .card {
-        padding: 12px;
-    }
-
-    button {
-        margin-bottom: 7px;
-    }
-}
-</style>
-</head>
-
-<body>
-
-<header>
-    <h1>🎬 YouTube AI Studio PRO</h1>
-    <p>Script • Scenes • Voice • Clips • Editing • Export</p>
-    <p>All-in-One Creator Automation Dashboard</p>
-</header>
-
-<div class="container">
-
-<div class="status" id="status">
-    Welcome! Your Creator Studio is ready.
-</div>
-
-<!-- GENERATOR -->
-
-<div class="card">
-<h2>🚀 AI Script & Project Generator</h2>
-
-<label>Channel Name</label>
-<input id="channel" placeholder="My YouTube Channel">
-
-<label>Video Topic</label>
-<textarea id="topic" placeholder="Enter your video topic"></textarea>
-
-<div class="grid">
-
-<div>
-<label>Video Duration</label>
-<select id="duration">
-<option value="1">1 Minute</option>
-<option value="3">3 Minutes</option>
-<option value="5">5 Minutes</option>
-<option value="10">10 Minutes</option>
-</select>
-</div>
-
-<div>
-<label>Language</label>
-<select id="language">
-<option>English</option>
-<option>Hindi</option>
-</select>
-</div>
-
-<div>
-<label>Voice</label>
-<select id="voice">
-<option>Hindi Male</option>
-<option>Hindi Female</option>
-<option>English Male</option>
-<option>English Female</option>
-</select>
-</div>
-
-</div>
-
-<button class="green" onclick="generateProject()">
-Create New Project
-</button>
-
-<div id="generatorResult" class="result">
-No project created yet.
-</div>
-</div>
-
-<!-- PROJECTS -->
-
-<div class="card">
-<h2>📁 Project Manager</h2>
-<button onclick="loadProjects()">Refresh Projects</button>
-<div id="projectsList" class="result">
-Click Refresh Projects to load saved projects.
-</div>
-</div>
-
-<!-- SCENES -->
-
-<div class="card">
-<h2>🎬 Scene Planner & Voice Studio</h2>
-<p class="small">Select a project to generate scene narration audio.</p>
-
-<input id="sceneProject" placeholder="Project ID">
-
-<button onclick="loadProject()">
-Load Project Scenes
-</button>
-
-<button class="green" onclick="generateAllAudio()">
-Generate All Scene Audio
-</button>
-
-<div id="sceneResult" class="result">
-Project scenes will appear here.
-</div>
-</div>
-
-<!-- AUDIO -->
-
-<div class="card">
-<h2>🔊 All Audio ZIP Export</h2>
-<input id="audioProject" placeholder="Project ID">
-<button onclick="downloadAudioZip()">
-Download Audio ZIP
-</button>
-</div>
-
-<!-- THUMBNAIL -->
-
-<div class="card">
-<h2>🖼️ Thumbnail Generator</h2>
-<textarea id="thumbnailTopic" placeholder="Thumbnail topic"></textarea>
-<button onclick="makeThumbnail()">Create Thumbnail Prompt</button>
-<div id="thumbnailResult" class="result"></div>
-</div>
-
-<!-- IMAGE PROMPT -->
-
-<div class="card">
-<h2>🎨 Image Prompt Studio</h2>
-<textarea id="imageTopic" placeholder="Describe your image topic"></textarea>
-<button onclick="makeImagePrompt()">Generate Image Prompt</button>
-<div id="imageResult" class="result"></div>
-</div>
-
-<!-- SEO -->
-
-<div class="card">
-<h2>🔍 YouTube SEO Studio</h2>
-<textarea id="seoTopic" placeholder="Enter video topic"></textarea>
-<button onclick="makeSEO()">Generate SEO</button>
-<div id="seoResult" class="result"></div>
-</div>
-
-<!-- SHORTS -->
-
-<div class="card">
-<h2>📱 YouTube Shorts Planner</h2>
-<textarea id="shortsTopic" placeholder="Shorts topic"></textarea>
-<button onclick="makeShorts()">Create Shorts Plan</button>
-<div id="shortsResult" class="result"></div>
-</div>
-
-<!-- MUSIC -->
-
-<div class="card">
-<h2>🎵 Background Music Planner</h2>
-<select id="musicMood">
-<option>Cinematic</option>
-<option>Emotional</option>
-<option>Peaceful</option>
-<option>Energetic</option>
-<option>Inspirational</option>
-</select>
-<button onclick="makeMusicPlan()">Create Music Plan</button>
-<div id="musicResult" class="result"></div>
-</div>
-
-<!-- CALENDAR -->
-
-<div class="card">
-<h2>📅 Content Calendar</h2>
-<textarea id="calendarTopic" placeholder="Channel content topic"></textarea>
-
-<select id="calendarDays">
-<option value="7">7 Days</option>
-<option value="10">10 Days</option>
-<option value="30">30 Days</option>
-</select>
-
-<button onclick="makeCalendar()">Generate Calendar</button>
-<div id="calendarResult" class="result"></div>
-</div>
-
-<!-- VILLAGE STORY -->
-
-<div class="card">
-<h2>🌾 Village Story Mode</h2>
-<textarea id="villageTopic" placeholder="My Beautiful Indian Village"></textarea>
-<button onclick="makeVillageStory()">Create Village Story</button>
-<div id="villageResult" class="result"></div>
-</div>
-
-<!-- CREATOR ASSISTANT -->
-
-<div class="card">
-<h2>🤖 Creator Assistant</h2>
-<textarea id="assistantQuestion" placeholder="Ask your creator assistant"></textarea>
-<button onclick="askAssistant()">Ask Assistant</button>
-<div id="assistantResult" class="result"></div>
-</div>
-
-<!-- AGENTS -->
-
-<div class="card">
-<h2>👥 AI Agent Team</h2>
-
-<label>Select Agent</label>
-<select id="agentName">
-<option value="master">Master Agent</option>
-<option value="youtube">YouTube Agent</option>
-<option value="instagram">Instagram Agent</option>
-<option value="script">Script & Story Agent</option>
-<option value="thumbnail">Thumbnail & Visual Agent</option>
-<option value="audio">Audio Agent</option>
-<option value="video">Video Editing Agent</option>
-<option value="planning">Planning & Research Agent</option>
-</select>
-
-<textarea id="agentMessage" placeholder="Write your task for the selected agent"></textarea>
-
-<button onclick="chatAgent()">Send Task</button>
-<div id="agentResult" class="result"></div>
-</div>
-
-<!-- VIDEO UPLOAD -->
-
-<div class="card">
-<h2>🎞️ Video Upload & Scene Organizer</h2>
-
-<p class="small">
-Select your project and video clips. Files are uploaded only after you press the button.
-</p>
-
-<input id="uploadProject" placeholder="Project ID">
-
-<input id="videoFiles" type="file" multiple accept="video/*">
-
-<button class="orange" onclick="uploadVideos()">
-Upload Selected Videos
-</button>
-
-<div id="uploadResult" class="result"></div>
-</div>
-
-<!-- VIDEO MERGE -->
-
-<div class="card">
-<h2>🎬 Final Video Export</h2>
-
-<input id="mergeProject" placeholder="Project ID">
-
-<button class="green" onclick="mergeVideo()">
-Merge Uploaded Video Clips
-</button>
-
-<div id="mergeResult" class="result"></div>
-</div>
-
-<!-- BACKUP -->
-
-<div class="card">
-<h2>💾 Project Backup</h2>
-
-<input id="backupProject" placeholder="Project ID">
-
-<button onclick="downloadBackup()">
-Download Project Backup
-</button>
-
-</div>
-
-<!-- PRIVACY -->
-
-<div class="card">
-<h2>🔐 Privacy Secretary</h2>
-
-<input id="privacyCategory" placeholder="Category">
-
-<textarea id="privacyMessage" placeholder="Privacy note"></textarea>
-
-<button onclick="savePrivacy()">Save Privacy Note</button>
-<button class="secondary" onclick="loadPrivacy()">View Privacy Notes</button>
-
-<div id="privacyResult" class="result"></div>
-</div>
-
-<!-- SYSTEM -->
-
-<div class="card">
-<h2>⚙️ System Health</h2>
-
-<button onclick="checkHealth()">Check Health</button>
-<button class="secondary" onclick="checkStatus()">API Status</button>
-
-<div id="healthResult" class="result"></div>
-</div>
-
-</div>
-
-<footer>
-YouTube AI Studio PRO<br>
-Manual approval required before external publishing.<br>
-No automatic YouTube or Instagram uploads.
-</footer>
-
-<script>
-
-let currentProjectId = "";
-
-function setStatus(message) {
-    document.getElementById("status").textContent = message;
-}
-
-function show(id, value) {
-    const element = document.getElementById(id);
-    element.textContent =
-        typeof value === "string"
-        ? value
-        : JSON.stringify(value, null, 2);
-}
-
-async function api(url, options = {}) {
-
-    const response = await fetch(url, options);
-
-    const data = await response.json().catch(() => ({
-        success: false,
-        error: "Server returned an invalid response."
-    }));
-
-    if (!response.ok || data.success === false) {
-        throw new Error(data.error || "Request failed.");
-    }
-
-    return data;
-}
-
-function jsonOptions(data) {
-
-    return {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json"
-        },
-        body: JSON.stringify(data)
-    };
-}
-
-async function generateProject() {
-
-    const topic = document.getElementById("topic").value.trim();
-
-    if (!topic) {
-        alert("Please enter a video topic.");
-        return;
-    }
-
-    setStatus("Creating your project...");
-
-    try {
-
-        const data = await api(
-            "/generate",
-            jsonOptions({
-                channel: document.getElementById("channel").value,
-                topic: topic,
-                duration: document.getElementById("duration").value,
-                language: document.getElementById("language").value,
-                voice: document.getElementById("voice").value
-            })
-        );
-
-        currentProjectId = data.project.id;
-
-        document.getElementById("sceneProject").value = currentProjectId;
-        document.getElementById("audioProject").value = currentProjectId;
-        document.getElementById("uploadProject").value = currentProjectId;
-        document.getElementById("mergeProject").value = currentProjectId;
-        document.getElementById("backupProject").value = currentProjectId;
-
-        show("generatorResult", data.project);
-
-        setStatus("Project created successfully.");
-
-        loadProjects();
-
     } catch (error) {
 
         show("generatorResult", error.message);
         setStatus("Project creation failed.");
-    # ============================================================
-# YOUTUBE AI STUDIO PRO - MASTER EDITION
 # PART 4 OF 5
 # MUSIC • CALENDAR • VILLAGE STORY • AGENTS
 # VIDEO UPLOAD • VIDEO MERGE • BACKUP • HEALTH
@@ -2509,6 +1933,7 @@ def api_status():
 # END OF PART 4
 # PART 5 WILL COMPLETE THE APP
 # ============================================================
+
 # ============================================================
 # YOUTUBE AI STUDIO PRO - MASTER EDITION
 # PART 5 OF 5
@@ -2648,11 +2073,12 @@ for folder in (
 
 # ============================================================
 # 6. FINAL DATABASE INITIALIZATION
+# FIXED: init_database() IS THE PART 1 FUNCTION NAME
 # ============================================================
 
 try:
 
-    init_db()
+    init_database()
 
     logger.info(
         "Database initialization completed."
