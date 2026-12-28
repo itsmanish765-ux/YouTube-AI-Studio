@@ -1,9 +1,19 @@
 
 # ============================================================
 # YOUTUBE AI STUDIO PRO - MASTER EDITION
+# NEW ERROR-FIXED VERSION
 # PART 1 OF 5
-# BASE SETUP + DATABASE + AGENTS + PRIVACY + VOICE
+# APPLICATION SETUP + DATABASE + STORAGE + VOICE
 # ============================================================
+
+"""
+YouTube AI Studio PRO
+
+A Flask-based YouTube creator project manager.
+
+Features are added in Parts 2-5.
+This file must be assembled in the given order.
+"""
 
 import os
 import re
@@ -16,24 +26,24 @@ import zipfile
 import shutil
 import logging
 import asyncio
-import subprocess
 import secrets
+import subprocess
 
-from datetime import datetime, timedelta
 from pathlib import Path
+from datetime import datetime, timedelta
 from functools import wraps
 
 from flask import (
     Flask,
     request,
     jsonify,
-    render_template_string,
     send_file,
-    send_from_directory
+    send_from_directory,
+    render_template_string
 )
 
 # ============================================================
-# 1. APPLICATION SETUP
+# 1. APPLICATION CONFIGURATION
 # ============================================================
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -46,7 +56,7 @@ OUTPUT_DIR = BASE_DIR / "output"
 BACKUP_DIR = BASE_DIR / "backups"
 UPLOAD_DIR = BASE_DIR / "uploads"
 
-for folder in [
+for folder in (
     DATA_DIR,
     AUDIO_DIR,
     VIDEO_DIR,
@@ -54,27 +64,27 @@ for folder in [
     OUTPUT_DIR,
     BACKUP_DIR,
     UPLOAD_DIR
-]:
+):
     folder.mkdir(parents=True, exist_ok=True)
 
 DB_PATH = DATA_DIR / "youtube_studio.db"
+
+APP_NAME = "YouTube AI Studio PRO"
+APP_VERSION = "6.0"
 
 app = Flask(__name__)
 
 app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024
 app.config["JSON_SORT_KEYS"] = False
+app.config["JSON_AS_ASCII"] = False
 
-app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
-
-logging.basicConfig(level=logging.INFO)
-
-logger = logging.getLogger("youtube_ai_studio")
-
-APP_NAME = "YouTube AI Studio PRO"
-APP_VERSION = "3.0"
+app.secret_key = os.environ.get(
+    "SECRET_KEY",
+    secrets.token_hex(32)
+)
 
 # ============================================================
-# 2. ENVIRONMENT SETTINGS
+# 2. PROVIDER CONFIGURATION
 # ============================================================
 
 TEXT_PROVIDER = os.environ.get(
@@ -98,10 +108,23 @@ VIDEO_PROVIDER = os.environ.get(
 )
 
 # ============================================================
-# 3. DATABASE CONNECTION
+# 3. LOGGING
+# ============================================================
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(message)s"
+)
+
+logger = logging.getLogger(APP_NAME)
+
+# ============================================================
+# 4. DATABASE CONNECTION
 # ============================================================
 
 def get_db():
+    """Create a SQLite database connection."""
+
     connection = sqlite3.connect(
         str(DB_PATH),
         timeout=30
@@ -115,79 +138,98 @@ def get_db():
     return connection
 
 
+# ============================================================
+# 5. DATABASE INITIALIZATION
+# ============================================================
+
 def init_database():
+    """Create all required application tables."""
 
     connection = get_db()
 
-    connection.executescript("""
-        CREATE TABLE IF NOT EXISTS projects (
-            id TEXT PRIMARY KEY,
-            title TEXT,
-            topic TEXT,
-            channel TEXT,
-            language TEXT,
-            duration TEXT,
-            created TEXT,
-            project_json TEXT
-        );
+    try:
+        connection.executescript("""
 
-        CREATE TABLE IF NOT EXISTS notes (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            project_id TEXT,
-            note TEXT,
-            created TEXT
-        );
+            CREATE TABLE IF NOT EXISTS projects (
+                id TEXT PRIMARY KEY,
+                title TEXT,
+                topic TEXT,
+                channel TEXT,
+                language TEXT,
+                duration TEXT,
+                created TEXT,
+                project_json TEXT
+            );
 
-        CREATE TABLE IF NOT EXISTS agent_tasks (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            project_id TEXT,
-            agent_name TEXT,
-            task TEXT,
-            result TEXT,
-            status TEXT,
-            created TEXT
-        );
+            CREATE TABLE IF NOT EXISTS notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                project_id TEXT,
+                note TEXT,
+                created TEXT
+            );
 
-        CREATE TABLE IF NOT EXISTS privacy_notes (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            category TEXT,
-            message TEXT,
-            created TEXT
-        );
+            CREATE TABLE IF NOT EXISTS agent_tasks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                project_id TEXT,
+                agent_name TEXT,
+                task TEXT,
+                result TEXT,
+                status TEXT,
+                created TEXT
+            );
 
-        CREATE INDEX IF NOT EXISTS idx_projects_created
-        ON projects(created);
+            CREATE TABLE IF NOT EXISTS privacy_notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                category TEXT,
+                message TEXT,
+                created TEXT
+            );
 
-        CREATE INDEX IF NOT EXISTS idx_tasks_project
-        ON agent_tasks(project_id);
-    """)
+            CREATE INDEX IF NOT EXISTS idx_projects_created
+            ON projects(created);
 
-    columns = [
-        row["name"]
-        for row in connection.execute(
-            "PRAGMA table_info(projects)"
-        ).fetchall()
-    ]
+            CREATE INDEX IF NOT EXISTS idx_tasks_project
+            ON agent_tasks(project_id);
 
-    if "project_json" not in columns:
-        connection.execute(
-            "ALTER TABLE projects ADD COLUMN project_json TEXT"
-        )
+        """)
 
-    connection.commit()
-    connection.close()
+        # Database migration for older project databases.
 
+        columns = [
+            row["name"]
+            for row in connection.execute(
+                "PRAGMA table_info(projects)"
+            ).fetchall()
+        ]
+
+        if "project_json" not in columns:
+            connection.execute(
+                "ALTER TABLE projects ADD COLUMN project_json TEXT"
+            )
+
+        connection.commit()
+
+        logger.info("Database initialized successfully.")
+
+    except Exception:
+        connection.rollback()
+        logger.exception("Database initialization failed.")
+        raise
+
+    finally:
+        connection.close()
+
+
+# Initialize database.
 
 init_database()
 
 # ============================================================
-# 4. PROJECT STORAGE
+# 6. GENERAL HELPERS
 # ============================================================
 
-PROJECTS = {}
-
-
 def clean_text(value, default=""):
+    """Normalize incoming text and limit its length."""
 
     if value is None:
         return default
@@ -198,8 +240,12 @@ def clean_text(value, default=""):
 
 
 def safe_filename(value):
+    """Create a safe filename without directory traversal."""
 
     value = clean_text(value, "file")
+
+    value = value.replace("\\", "_")
+    value = value.replace("/", "_")
 
     value = re.sub(
         r"[^a-zA-Z0-9_.-]",
@@ -215,59 +261,111 @@ def safe_filename(value):
     return value
 
 
+def get_json():
+    """Read a JSON object from the current request."""
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return {}
+
+    return data
+
+
+def get_topic(data):
+    """Find a topic using supported input field names."""
+
+    return clean_text(
+        data.get("topic")
+        or data.get("video_topic")
+        or data.get("title")
+        or data.get("prompt")
+        or "My New YouTube Video"
+    )
+
+
+def current_timestamp():
+    """Return an ISO formatted server timestamp."""
+
+    return datetime.now().isoformat()
+
+
+# ============================================================
+# 7. PROJECT STORAGE
+# ============================================================
+
+PROJECTS = {}
+
+
 def save_project(project_id, project):
+    """Save a project in SQLite and the local cache."""
 
     if not project_id or not isinstance(project, dict):
         raise ValueError("Invalid project data")
 
-    project["id"] = str(project_id)
+    project_id = clean_text(project_id)
 
-    PROJECTS[str(project_id)] = project
+    project["id"] = project_id
+
+    created = project.get("created") or current_timestamp()
+
+    project["created"] = created
+
+    PROJECTS[project_id] = project
 
     connection = get_db()
 
-    connection.execute("""
-        INSERT INTO projects (
-            id,
-            title,
-            topic,
-            channel,
-            language,
-            duration,
+    try:
+        connection.execute("""
+
+            INSERT INTO projects (
+                id,
+                title,
+                topic,
+                channel,
+                language,
+                duration,
+                created,
+                project_json
+            )
+
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+
+            ON CONFLICT(id) DO UPDATE SET
+                title = excluded.title,
+                topic = excluded.topic,
+                channel = excluded.channel,
+                language = excluded.language,
+                duration = excluded.duration,
+                created = excluded.created,
+                project_json = excluded.project_json
+
+        """, (
+            project_id,
+            clean_text(project.get("title")),
+            clean_text(project.get("topic")),
+            clean_text(project.get("channel")),
+            clean_text(project.get("language")),
+            clean_text(project.get("duration")),
             created,
-            project_json
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            json.dumps(project, ensure_ascii=False)
+        ))
 
-        ON CONFLICT(id) DO UPDATE SET
-            title = excluded.title,
-            topic = excluded.topic,
-            channel = excluded.channel,
-            language = excluded.language,
-            duration = excluded.duration,
-            created = excluded.created,
-            project_json = excluded.project_json
-    """, (
-        str(project_id),
-        clean_text(project.get("title")),
-        clean_text(project.get("topic")),
-        clean_text(project.get("channel")),
-        clean_text(project.get("language")),
-        clean_text(project.get("duration")),
-        clean_text(
-            project.get("created")
-            or datetime.now().isoformat()
-        ),
-        json.dumps(project, ensure_ascii=False)
-    ))
+        connection.commit()
 
-    connection.commit()
-    connection.close()
+    except Exception:
+        connection.rollback()
+        logger.exception("Project save failed.")
+        raise
+
+    finally:
+        connection.close()
 
     return project
 
 
 def get_project(project_id):
+    """Load a complete project from SQLite."""
 
     project_id = clean_text(project_id)
 
@@ -276,12 +374,14 @@ def get_project(project_id):
 
     connection = get_db()
 
-    row = connection.execute(
-        "SELECT * FROM projects WHERE id = ?",
-        (project_id,)
-    ).fetchone()
+    try:
+        row = connection.execute(
+            "SELECT * FROM projects WHERE id = ?",
+            (project_id,)
+        ).fetchone()
 
-    connection.close()
+    finally:
+        connection.close()
 
     if not row:
         return None
@@ -304,7 +404,7 @@ def get_project(project_id):
             }
 
     except (ValueError, TypeError):
-        logger.exception("Project JSON could not be loaded")
+        logger.exception("Project JSON loading failed.")
         return None
 
     PROJECTS[project_id] = project
@@ -313,22 +413,36 @@ def get_project(project_id):
 
 
 def get_all_projects():
+    """Return project summaries in newest-first order."""
 
     connection = get_db()
 
-    rows = connection.execute("""
-        SELECT id, title, topic, channel,
-               language, duration, created
-        FROM projects
-        ORDER BY created DESC
-    """).fetchall()
+    try:
+        rows = connection.execute("""
 
-    connection.close()
+            SELECT
+                id,
+                title,
+                topic,
+                channel,
+                language,
+                duration,
+                created
 
-    return [dict(row) for row in rows]
+            FROM projects
+
+            ORDER BY created DESC
+
+        """).fetchall()
+
+        return [dict(row) for row in rows]
+
+    finally:
+        connection.close()
 
 
 def delete_project(project_id):
+    """Delete project data and related database records."""
 
     project_id = clean_text(project_id)
 
@@ -337,23 +451,30 @@ def delete_project(project_id):
 
     connection = get_db()
 
-    connection.execute(
-        "DELETE FROM projects WHERE id = ?",
-        (project_id,)
-    )
+    try:
+        connection.execute(
+            "DELETE FROM projects WHERE id = ?",
+            (project_id,)
+        )
 
-    connection.execute(
-        "DELETE FROM notes WHERE project_id = ?",
-        (project_id,)
-    )
+        connection.execute(
+            "DELETE FROM notes WHERE project_id = ?",
+            (project_id,)
+        )
 
-    connection.execute(
-        "DELETE FROM agent_tasks WHERE project_id = ?",
-        (project_id,)
-    )
+        connection.execute(
+            "DELETE FROM agent_tasks WHERE project_id = ?",
+            (project_id,)
+        )
 
-    connection.commit()
-    connection.close()
+        connection.commit()
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
 
     PROJECTS.pop(project_id, None)
 
@@ -361,216 +482,7 @@ def delete_project(project_id):
 
 
 # ============================================================
-# 5. JSON REQUEST HELPERS
-# ============================================================
-
-def get_json():
-
-    data = request.get_json(silent=True)
-
-    if not isinstance(data, dict):
-        return {}
-
-    return data
-
-
-def get_topic(data):
-
-    return clean_text(
-        data.get("topic")
-        or data.get("video_topic")
-        or data.get("title")
-        or data.get("prompt")
-        or "My New YouTube Video"
-    )
-
-
-# ============================================================
-# 6. AI AGENT TEAM
-# ============================================================
-
-AGENTS = {
-
-    "Master Agent": {
-        "role": "Main project coordinator",
-        "description": "Coordinates all creator agents."
-    },
-
-    "YouTube Agent": {
-        "role": "YouTube content specialist",
-        "description": "Plans YouTube videos and Shorts."
-    },
-
-    "Instagram Agent": {
-        "role": "Instagram content specialist",
-        "description": "Plans Instagram Reels and posts."
-    },
-
-    "Script & Story Agent": {
-        "role": "Script writer",
-        "description": "Creates stories, scripts and narration."
-    },
-
-    "Thumbnail & Visual Agent": {
-        "role": "Visual planner",
-        "description": "Creates thumbnail and image prompts."
-    },
-
-    "Audio Agent": {
-        "role": "Voice and audio planner",
-        "description": "Plans narration and audio scenes."
-    },
-
-    "Video Editing Agent": {
-        "role": "Video production planner",
-        "description": "Organizes video clips and editing."
-    },
-
-    "Planning & Research Agent": {
-        "role": "Content researcher",
-        "description": "Creates content calendars and research."
-    }
-}
-
-
-AGENT_ALIASES = {
-
-    "master": "Master Agent",
-    "youtube": "YouTube Agent",
-    "instagram": "Instagram Agent",
-    "script": "Script & Story Agent",
-    "thumbnail": "Thumbnail & Visual Agent",
-    "audio": "Audio Agent",
-    "video": "Video Editing Agent",
-    "planning": "Planning & Research Agent"
-}
-
-
-def normalize_agent_name(agent_name):
-
-    agent_name = clean_text(agent_name)
-
-    if agent_name in AGENTS:
-        return agent_name
-
-    return AGENT_ALIASES.get(
-        agent_name.lower(),
-        "Master Agent"
-    )
-
-
-def agent_reply(agent_name, message):
-
-    agent_name = normalize_agent_name(agent_name)
-
-    message = clean_text(message)
-
-    if not message:
-        message = "Please help me plan my next video."
-
-    agent = AGENTS[agent_name]
-
-    return {
-        "success": True,
-        "agent": agent_name,
-        "role": agent["role"],
-        "message": message,
-        "reply": (
-            agent["description"]
-            + " Your request has been received: "
-            + message
-        ),
-        "provider": TEXT_PROVIDER,
-        "created": datetime.now().isoformat()
-    }
-
-
-def save_agent_task(
-    project_id,
-    agent_name,
-    task,
-    result="",
-    status="completed"
-):
-
-    connection = get_db()
-
-    connection.execute("""
-        INSERT INTO agent_tasks (
-            project_id,
-            agent_name,
-            task,
-            result,
-            status,
-            created
-        )
-        VALUES (?, ?, ?, ?, ?, ?)
-    """, (
-        clean_text(project_id),
-        normalize_agent_name(agent_name),
-        clean_text(task),
-        clean_text(result),
-        clean_text(status),
-        datetime.now().isoformat()
-    ))
-
-    connection.commit()
-    connection.close()
-
-
-# ============================================================
-# 7. PRIVACY SECRETARY
-# ============================================================
-
-def privacy_secretary(
-    category,
-    message
-):
-
-    category = clean_text(category, "general")
-    message = clean_text(message)
-
-    connection = get_db()
-
-    connection.execute("""
-        INSERT INTO privacy_notes (
-            category,
-            message,
-            created
-        )
-        VALUES (?, ?, ?)
-    """, (
-        category,
-        message,
-        datetime.now().isoformat()
-    ))
-
-    connection.commit()
-    connection.close()
-
-    return {
-        "success": True,
-        "message": "Privacy note saved."
-    }
-
-
-def get_privacy_notes():
-
-    connection = get_db()
-
-    rows = connection.execute("""
-        SELECT * FROM privacy_notes
-        ORDER BY id DESC
-        LIMIT 100
-    """).fetchall()
-
-    connection.close()
-
-    return [dict(row) for row in rows]
-
-
-# ============================================================
-# 8. VOICE ENGINE SETTINGS
+# 8. VOICE ENGINE
 # ============================================================
 
 VOICE_OPTIONS = {
@@ -582,10 +494,12 @@ VOICE_OPTIONS = {
     "English Male": "en-US-GuyNeural",
 
     "English Female": "en-US-JennyNeural"
+
 }
 
 
 def get_voice_id(voice_name):
+    """Resolve the selected voice to its Edge TTS identifier."""
 
     voice_name = clean_text(
         voice_name,
@@ -599,13 +513,16 @@ def get_voice_id(voice_name):
 
 
 def get_audio_path(project_id, scene_number):
+    """Build a safe MP3 path for a project scene."""
 
     project_id = safe_filename(project_id)
 
     scene_number = int(scene_number)
 
     if scene_number < 1:
-        raise ValueError("Scene number must be a positive integer")
+        raise ValueError(
+            "Scene number must be positive."
+        )
 
     filename = (
         f"{project_id}_scene_{scene_number:02d}.mp3"
@@ -619,6 +536,7 @@ async def generate_edge_audio(
     output_path,
     voice="Hindi Male"
 ):
+    """Generate speech audio using Edge TTS."""
 
     try:
         import edge_tts
@@ -639,7 +557,7 @@ async def generate_edge_audio(
 
     except Exception as error:
 
-        logger.exception("Voice generation failed")
+        logger.exception("Audio generation failed.")
 
         return {
             "success": False,
@@ -652,1031 +570,1845 @@ def generate_audio(
     output_path,
     voice="Hindi Male"
 ):
+    """Run the asynchronous audio engine from a Flask handler."""
 
-    return asyncio.run(
-        generate_edge_audio(
-            text,
-            output_path,
-            voice
+    try:
+        return asyncio.run(
+            generate_edge_audio(
+                text,
+                output_path,
+                voice
+            )
         )
-    )
+
+    except Exception as error:
+
+        logger.exception("Audio execution failed.")
+
+        return {
+            "success": False,
+            "error": str(error)
+        }
 
 
 # ============================================================
-# END OF PART 1
-# PART 2 OF 5 WILL CONTINUE BELOW THIS CODE
-# ============================================================
-
-# PART 2 OF 5
-# PROJECT GENERATOR + PROJECT ROUTES + AUDIO + CREATOR TOOLS
+# END OF PART 1 OF 5
+# NEXT: PART 2 - PROJECT GENERATOR + API ROUTES
 # ============================================================
 
 # ============================================================
-# 1. SCENE PLANNER
+# YOUTUBE AI STUDIO PRO - PART 2 OF 5
+# PROJECT GENERATOR, SCENE PLANNER AND API ROUTES
 # ============================================================
 
-def make_scenes(topic, duration="1", language="English"):
+import uuid
+import json
+from datetime import datetime
 
-    topic = clean_text(topic, "My Video")
-    duration = str(duration)
 
-    scene_count = {
-        "1": 6,
-        "3": 12,
-        "5": 20,
-        "10": 30
-    }.get(duration, 6)
+# ------------------------------------------------------------
+# PROJECT CONTENT HELPERS
+# ------------------------------------------------------------
 
-    language = clean_text(language, "English").lower()
+def make_project_id():
+    return uuid.uuid4().hex
+
+
+def split_into_sentences(text):
+    text = clean_text(text)
+    if not text:
+        return []
+
+    import re
+
+    parts = re.split(r'(?<=[.!?।])\s+', text)
+    return [item.strip() for item in parts if item.strip()]
+
+
+def create_script(topic, channel_name="My YouTube Channel",
+                  language="English", duration=3):
+
+    topic = clean_text(topic)
+    channel_name = clean_text(channel_name) or "My YouTube Channel"
+
+    if language.lower() in ("hindi", "हिंदी"):
+        intro = (
+            f"नमस्कार दोस्तों! स्वागत है आपका {channel_name} पर। "
+            f"आज हम बात करेंगे {topic} के बारे में।"
+        )
+        body = [
+            f"सबसे पहले समझते हैं कि {topic} क्या है।",
+            f"{topic} हमारे जीवन और भविष्य से किस तरह जुड़ा हुआ है?",
+            f"इस विषय के कुछ महत्वपूर्ण पहलुओं को समझना जरूरी है।",
+            f"आने वाले समय में {topic} से कई नए अवसर सामने आ सकते हैं।",
+            f"हमें इस विषय की जानकारी समझदारी और जिम्मेदारी से लेनी चाहिए।",
+            f"आइए अब इस विषय के मुख्य बिंदुओं को दोबारा समझते हैं।"
+        ]
+        ending = (
+            "अगर आपको यह जानकारी उपयोगी लगी हो, तो वीडियो को लाइक करें "
+            "और ऐसे ही वीडियो के लिए चैनल को सब्सक्राइब करें। धन्यवाद!"
+        )
+    else:
+        intro = (
+            f"Welcome back to {channel_name}! "
+            f"Today we are exploring {topic}."
+        )
+        body = [
+            f"First, let's understand what {topic} means.",
+            f"Why is {topic} becoming an important topic today?",
+            f"There are several key points worth understanding.",
+            f"Let's explore how {topic} may affect our future.",
+            f"It is important to approach this topic with curiosity and responsibility.",
+            f"Now let's review the most important ideas from this video."
+        ]
+        ending = (
+            "If you found this video useful, please like the video "
+            "and subscribe for more helpful content. Thanks for watching!"
+        )
+
+    try:
+        duration = int(duration)
+    except (TypeError, ValueError):
+        duration = 3
+
+    duration = max(1, min(duration, 60))
+
+    # Longer duration creates a longer structured script.
+    target_sections = max(3, duration * 3)
+
+    paragraphs = [intro]
+    for index in range(target_sections):
+        paragraphs.append(body[index % len(body)])
+
+    paragraphs.append(ending)
+
+    return "\n\n".join(paragraphs)
+
+
+def create_scene_plan(script, topic, language="English",
+                      scene_count=10):
+
+    sentences = split_into_sentences(script)
+
+    try:
+        scene_count = int(scene_count)
+    except (TypeError, ValueError):
+        scene_count = 10
+
+    scene_count = max(1, min(scene_count, 30))
+
+    if not sentences:
+        sentences = [clean_text(topic) or "Video introduction"]
+
     scenes = []
 
-    for number in range(1, scene_count + 1):
+    for index in range(scene_count):
+        sentence = sentences[index % len(sentences)]
 
-        if language.startswith("hindi") or language.startswith("hi"):
-            narration = (
-                f"दृश्य {number} में आपका स्वागत है। "
-                f"आज हम {topic} के बारे में जानेंगे। "
-                "आइए, इस विषय की कुछ रोचक बातें समझते हैं।"
+        if language.lower() in ("hindi", "हिंदी"):
+            visual_prompt = (
+                f"{topic}, cinematic documentary scene, realistic "
+                "environment, natural lighting, detailed background, "
+                "no text, no watermark"
             )
-            scene_title = f"दृश्य {number}: {topic}"
         else:
-            narration = (
-                f"Welcome to scene {number}. "
-                f"Today we are exploring {topic}. "
-                "Let's discover something interesting together."
+            visual_prompt = (
+                f"{topic}, cinematic documentary visual, realistic "
+                "environment, natural lighting, detailed background, "
+                "no text, no watermark"
             )
-            scene_title = f"Scene {number}: {topic}"
 
         scenes.append({
-            "scene_number": number,
-            "title": scene_title,
-            "text": narration,
-            "image_prompt": (
-                f"Cinematic realistic visual about {topic}, "
-                f"scene {number}, high quality, 16:9, "
-                "no text, no watermark."
-            ),
-            "video_prompt": (
-                f"Create a cinematic video scene about {topic}, "
-                f"scene {number}, natural motion, 16:9."
-            ),
+            "scene_number": index + 1,
+            "scene_name": f"Scene {index + 1:02d}",
+            "voice_text": sentence,
+            "image_prompt": visual_prompt,
+            "duration_seconds": 6,
             "audio_file": "",
-            "video_file": ""
+            "image_file": "",
+            "status": "planned"
         })
 
     return scenes
 
 
-def make_project_scenes(topic, duration, language):
-
-    return make_scenes(
-        topic,
-        duration,
-        language
-    )
-
-
-def get_scene_text(scene):
-
-    if isinstance(scene, dict):
-        return clean_text(
-            scene.get("text")
-            or scene.get("script")
-            or scene.get("narration")
-        )
-
-    return clean_text(scene)
-
-
-# ============================================================
-# 2. PROJECT VALIDATION
-# ============================================================
-
-def project_or_error(project_id):
-
-    project = get_project(project_id)
-
-    if not project:
-
-        return None, (
-            jsonify({
-                "success": False,
-                "error": "Project not found."
-            }),
-            404
-        )
-
-    return project, None
-
-
-# ============================================================
-# 3. GENERATOR ROUTE
-# ============================================================
-
-@app.route("/generate", methods=["POST"])
-def generate():
-
-    data = get_json()
+def build_project(data):
 
     topic = get_topic(data)
 
-    channel = clean_text(
-        data.get("channel")
-        or data.get("channel_name")
+    if not topic:
+        raise ValueError("Please enter a video topic.")
+
+    channel_name = clean_text(
+        data.get("channel_name")
+        or data.get("channel")
+        or data.get("youtube_name")
         or "My YouTube Channel"
     )
 
-    duration = str(data.get("duration", "1"))
+    language = clean_text(data.get("language") or "English")
 
-    if duration not in ("1", "3", "5", "10"):
-        duration = "1"
+    duration = data.get("duration", 3)
 
-    language = clean_text(
-        data.get("language") or "English"
+    try:
+        duration = int(duration)
+    except (TypeError, ValueError):
+        duration = 3
+
+    duration = max(1, min(duration, 60))
+
+    scene_count = data.get("scene_count", 10)
+
+    try:
+        scene_count = int(scene_count)
+    except (TypeError, ValueError):
+        scene_count = 10
+
+    scene_count = max(1, min(scene_count, 30))
+
+    script = create_script(
+        topic=topic,
+        channel_name=channel_name,
+        language=language,
+        duration=duration
     )
 
-    voice = clean_text(
-        data.get("voice") or "Hindi Male"
+    scenes = create_scene_plan(
+        script=script,
+        topic=topic,
+        language=language,
+        scene_count=scene_count
     )
 
-    if voice not in VOICE_OPTIONS:
-        voice = "Hindi Male"
-
-    project_id = uuid.uuid4().hex
-
-    scenes = make_project_scenes(
-        topic,
-        duration,
-        language
-    )
+    project_id = make_project_id()
 
     project = {
         "id": project_id,
-        "channel": channel,
+        "channel_name": channel_name,
         "topic": topic,
-        "title": topic,
-        "duration": duration,
         "language": language,
-        "voice": voice,
+        "duration": duration,
+        "scene_count": scene_count,
+        "script": script,
         "scenes": scenes,
-        "videos": [],
-        "video_clips": [],
-        "created": datetime.now().isoformat(),
-        "created_at": datetime.now().isoformat(),
-        "status": "Created",
-        "review_status": "Not reviewed",
-        "upload_status": "Not uploaded"
+        "created_at": current_timestamp(),
+        "updated_at": current_timestamp(),
+        "status": "created",
+        "seo": {},
+        "thumbnail": {},
+        "audio_files": [],
+        "video_file": "",
+        "export_file": ""
     }
 
-    save_project(project_id, project)
+    return project
 
-    return jsonify({
+
+# ------------------------------------------------------------
+# BASIC WEB PAGES
+# ------------------------------------------------------------
+
+@app.route("/", methods=["GET"])
+def home():
+
+    return """
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport"
+              content="width=device-width, initial-scale=1.0">
+        <title>YouTube AI Studio PRO</title>
+        <style>
+            body {
+                margin: 0;
+                padding: 20px;
+                background: #101827;
+                color: white;
+                font-family: Arial, sans-serif;
+            }
+            .container {
+                max-width: 850px;
+                margin: auto;
+            }
+            .panel {
+                background: #1d293b;
+                padding: 18px;
+                border-radius: 12px;
+                margin: 15px 0;
+            }
+            input, select, textarea, button {
+                box-sizing: border-box;
+                width: 100%;
+                padding: 12px;
+                margin: 7px 0;
+                border-radius: 7px;
+                border: 1px solid #526078;
+                font-size: 16px;
+            }
+            button {
+                background: #2563eb;
+                color: white;
+                border: 0;
+                font-weight: bold;
+            }
+            pre {
+                white-space: pre-wrap;
+                overflow-wrap: anywhere;
+            }
+        </style>
+    </head>
+    <body>
+      <div class="container">
+        <h1>YouTube AI Studio PRO</h1>
+        <p>Script • Scenes • Voice • Project Generator</p>
+
+        <div class="panel">
+          <h2>Project Generator</h2>
+
+          <label>Channel Name</label>
+          <input id="channel" placeholder="My YouTube Channel">
+
+          <label>Video Topic</label>
+          <textarea id="topic"
+                    rows="3"
+                    placeholder="Enter your video topic"></textarea>
+
+          <label>Language</label>
+          <select id="language">
+            <option>English</option>
+            <option>Hindi</option>
+          </select>
+
+          <label>Duration</label>
+          <select id="duration">
+            <option value="1">1 minute</option>
+            <option value="3" selected>3 minutes</option>
+            <option value="5">5 minutes</option>
+            <option value="10">10 minutes</option>
+          </select>
+
+          <label>Number of Scenes</label>
+          <select id="scene_count">
+            <option value="6">6 Scenes</option>
+            <option value="10" selected>10 Scenes</option>
+            <option value="20">20 Scenes</option>
+            <option value="30">30 Scenes</option>
+          </select>
+
+          <button onclick="createProject()">
+            Generate Project
+          </button>
+
+          <p id="message"></p>
+        </div>
+
+        <div class="panel">
+          <h2>Generated Project</h2>
+          <pre id="result">Your project will appear here.</pre>
+        </div>
+
+        <div class="panel">
+          <h2>Project List</h2>
+          <button onclick="loadProjects()">Refresh Projects</button>
+          <pre id="projects">No projects loaded.</pre>
+        </div>
+      </div>
+
+      <script>
+        async function createProject() {
+          const message = document.getElementById("message");
+          const result = document.getElementById("result");
+
+          const data = {
+            channel_name: document.getElementById("channel").value,
+            topic: document.getElementById("topic").value,
+            language: document.getElementById("language").value,
+            duration: document.getElementById("duration").value,
+            scene_count: document.getElementById("scene_count").value
+          };
+
+          if (!data.topic.trim()) {
+            message.textContent = "Please enter a video topic.";
+            return;
+          }
+
+          message.textContent = "Generating project...";
+          result.textContent = "";
+
+          try {
+            const response = await fetch("/api/generate", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify(data)
+            });
+
+            const output = await response.json();
+
+            if (!response.ok || !output.success) {
+              throw new Error(output.error || "Project generation failed.");
+            }
+
+            message.textContent = "Project generated successfully.";
+            result.textContent = JSON.stringify(
+              output.project, null, 2
+            );
+
+            loadProjects();
+
+          } catch (error) {
+            message.textContent = error.message;
+          }
+        }
+
+        async function loadProjects() {
+          const box = document.getElementById("projects");
+          box.textContent = "Loading projects...";
+
+          try {
+            const response = await fetch("/api/projects");
+            const output = await response.json();
+
+            if (!response.ok || !output.success) {
+              throw new Error(output.error || "Could not load projects.");
+            }
+
+            box.textContent = JSON.stringify(
+              output.projects, null, 2
+            );
+
+          } catch (error) {
+            box.textContent = error.message;
+          }
+        }
+      </script>
+    </body>
+    </html>
+    """
+
+
+# ------------------------------------------------------------
+# HEALTH AND STATUS
+# ------------------------------------------------------------
+
+@app.route("/health", methods=["GET"])
+@app.route("/api/health", methods=["GET"])
+def health():
+
+    return {
         "success": True,
-        "message": "Project created successfully.",
-        "project": project
-    })
+        "status": "healthy",
+        "application": "YouTube AI Studio PRO",
+        "time": current_timestamp()
+    }, 200
 
 
-# ============================================================
-# 4. PROJECT ROUTES
-# ============================================================
+@app.route("/api/status", methods=["GET"])
+def api_status():
 
-@app.route("/projects", methods=["GET"])
-def projects():
-
-    return jsonify({
+    return {
         "success": True,
-        "projects": get_all_projects()
-    })
+        "application": "YouTube AI Studio PRO",
+        "text_provider": "template",
+        "audio_provider": "edge-tts",
+        "image_provider": "not_configured",
+        "music_provider": "not_configured",
+        "video_provider": "not_configured",
+        "message": "Template script generation and Edge TTS are available."
+    }, 200
 
 
-@app.route("/project/<project_id>", methods=["GET"])
-def project_detail(project_id):
+# ------------------------------------------------------------
+# PROJECT GENERATION API
+# ------------------------------------------------------------
 
-    project, error_response = project_or_error(project_id)
-
-    if error_response:
-        return error_response
-
-    return jsonify({
-        "success": True,
-        "project": project
-    })
-
-
-@app.route("/project/<project_id>/delete", methods=["POST"])
-def project_delete(project_id):
-
-    project = get_project(project_id)
-
-    if not project:
-        return jsonify({
-            "success": False,
-            "error": "Project not found."
-        }), 404
-
-    delete_project(project_id)
-
-    return jsonify({
-        "success": True,
-        "message": "Project deleted."
-    })
-
-
-# ============================================================
-# 5. SCENE AUDIO GENERATOR
-# ============================================================
-
-@app.route("/project/<project_id>/scene-audio", methods=["POST"])
-def scene_audio(project_id):
-
-    project, error_response = project_or_error(project_id)
-
-    if error_response:
-        return error_response
-
-    data = get_json()
-
-    scene_number = data.get("scene_number")
+@app.route("/generate", methods=["POST"])
+@app.route("/api/generate", methods=["POST"])
+def generate_project_api():
 
     try:
-        scene_number = int(scene_number)
-    except (TypeError, ValueError):
-        return jsonify({
+        data = get_json()
+
+        project = build_project(data)
+
+        save_project(project)
+
+        return {
+            "success": True,
+            "message": "Project created successfully.",
+            "project": project
+        }, 201
+
+    except ValueError as error:
+        return {
             "success": False,
-            "error": "Valid scene number is required."
-        }), 400
+            "error": str(error)
+        }, 400
 
-    scenes = project.get("scenes", [])
+    except Exception as error:
+        app.logger.exception("Project generation failed")
 
-    if scene_number < 1 or scene_number > len(scenes):
-        return jsonify({
+        return {
             "success": False,
-            "error": "Scene number is out of range."
-        }), 400
+            "error": "Project generation failed: " + str(error)
+        }, 500
 
-    scene = scenes[scene_number - 1]
 
-    text_value = get_scene_text(scene)
+# ------------------------------------------------------------
+# PROJECT LIST API
+# ------------------------------------------------------------
 
-    if not text_value:
-        return jsonify({
+@app.route("/projects", methods=["GET"])
+@app.route("/api/projects", methods=["GET"])
+def projects_api():
+
+    try:
+        projects = get_all_projects()
+
+        return {
+            "success": True,
+            "count": len(projects),
+            "projects": projects
+        }, 200
+
+    except Exception as error:
+        app.logger.exception("Project list failed")
+
+        return {
             "success": False,
-            "error": "Scene narration is empty."
-        }), 400
-
-    voice = clean_text(
-        data.get("voice") or project.get("voice"),
-        "Hindi Male"
-    )
-
-    if voice not in VOICE_OPTIONS:
-        voice = "Hindi Male"
-
-    audio_path = get_audio_path(
-        project_id,
-        scene_number
-    )
-
-    result = generate_audio(
-        text_value,
-        audio_path,
-        voice
-    )
-
-    if not result.get("success"):
-        return jsonify(result), 500
-
-    scene["audio_file"] = audio_path.name
-
-    save_project(project_id, project)
-
-    return jsonify({
-        "success": True,
-        "message": "Scene audio generated.",
-        "scene_number": scene_number,
-        "audio_file": audio_path.name,
-        "audio_url": f"/audio/{audio_path.name}"
-    })
+            "error": str(error),
+            "projects": []
+        }, 500
 
 
-# ============================================================
-# 6. FULL PROJECT AUDIO
-# ============================================================
+# ------------------------------------------------------------
+# SINGLE PROJECT API
+# ------------------------------------------------------------
 
-@app.route("/project/<project_id>/generate-all-audio", methods=["POST"])
-def generate_all_audio(project_id):
+@app.route("/project/<project_id>", methods=["GET"])
+@app.route("/api/project/<project_id>", methods=["GET"])
+def single_project_api(project_id):
 
-    project, error_response = project_or_error(project_id)
+    try:
+        project = get_project(project_id)
 
-    if error_response:
-        return error_response
-
-    data = get_json()
-
-    voice = clean_text(
-        data.get("voice") or project.get("voice"),
-        "Hindi Male"
-    )
-
-    if voice not in VOICE_OPTIONS:
-        voice = "Hindi Male"
-
-    generated = []
-
-    for index, scene in enumerate(
-        project.get("scenes", []),
-        start=1
-    ):
-
-        text_value = get_scene_text(scene)
-
-        if not text_value:
-            continue
-
-        audio_path = get_audio_path(
-            project_id,
-            index
-        )
-
-        result = generate_audio(
-            text_value,
-            audio_path,
-            voice
-        )
-
-        if not result.get("success"):
-            return jsonify({
+        if not project:
+            return {
                 "success": False,
-                "scene_number": index,
-                "error": result.get("error")
-            }), 500
+                "error": "Project not found."
+            }, 404
 
-        scene["audio_file"] = audio_path.name
+        return {
+            "success": True,
+            "project": project
+        }, 200
 
-        generated.append(audio_path.name)
+    except Exception as error:
+        app.logger.exception("Project read failed")
 
-    save_project(project_id, project)
+        return {
+            "success": False,
+            "error": str(error)
+        }, 500
 
-    return jsonify({
-        "success": True,
-        "message": "Project audio generation completed.",
-        "files": generated,
-        "count": len(generated)
-    })
+
+# ------------------------------------------------------------
+# DELETE PROJECT API
+# ------------------------------------------------------------
+
+@app.route("/api/project/<project_id>", methods=["DELETE"])
+def delete_project_api(project_id):
+
+    try:
+        deleted = delete_project(project_id)
+
+        if not deleted:
+            return {
+                "success": False,
+                "error": "Project not found."
+            }, 404
+
+        return {
+            "success": True,
+            "message": "Project deleted."
+        }, 200
+
+    except Exception as error:
+        app.logger.exception("Project delete failed")
+
+        return {
+            "success": False,
+            "error": str(error)
+        }, 500
 
 
 # ============================================================
-# 7. AUDIO FILE SERVING
+# END OF PART 2 OF 5
+# NEXT: PART 3
 # ============================================================
 
-@app.route("/audio/<path:filename>", methods=["GET"])
-def serve_audio(filename):
+# ============================================================
+# YOUTUBE AI STUDIO PRO - PART 3 OF 5
+# SCENE AUDIO, VOICE GENERATION AND AUDIO ZIP EXPORT
+# ============================================================
 
-    return send_from_directory(
-        str(AUDIO_DIR),
-        safe_filename(filename)
+import asyncio
+import os
+import zipfile
+import edge_tts
+
+from flask import send_file, abort
+
+
+# ------------------------------------------------------------
+# AUDIO STORAGE
+# ------------------------------------------------------------
+
+AUDIO_OUTPUT_DIR = os.path.join(
+    os.getcwd(),
+    "static",
+    "audio"
+)
+
+os.makedirs(AUDIO_OUTPUT_DIR, exist_ok=True)
+
+
+# ------------------------------------------------------------
+# VOICE OPTIONS
+# ------------------------------------------------------------
+
+VOICE_OPTIONS = {
+    "hindi_male": "hi-IN-MadhurNeural",
+    "hindi_female": "hi-IN-SwaraNeural",
+    "english_male": "en-US-GuyNeural",
+    "english_female": "en-US-JennyNeural"
+}
+
+
+def choose_voice(language="English", voice_type="female"):
+
+    language = clean_text(language).lower()
+    voice_type = clean_text(voice_type).lower()
+
+    if language in ("hindi", "हिंदी"):
+        if voice_type == "male":
+            return VOICE_OPTIONS["hindi_male"]
+        return VOICE_OPTIONS["hindi_female"]
+
+    if voice_type == "male":
+        return VOICE_OPTIONS["english_male"]
+
+    return VOICE_OPTIONS["english_female"]
+
+
+# ------------------------------------------------------------
+# EDGE TTS AUDIO CREATION
+# ------------------------------------------------------------
+
+async def edge_tts_create_file(text, voice, output_path):
+
+    communicator = edge_tts.Communicate(
+        text=text,
+        voice=voice
+    )
+
+    await communicator.save(output_path)
+
+
+def create_scene_audio_file(text, voice, output_path):
+
+    text = clean_text(text)
+
+    if not text:
+        raise ValueError("Audio text cannot be empty.")
+
+    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+
+    asyncio.run(
+        edge_tts_create_file(
+            text=text,
+            voice=voice,
+            output_path=output_path
+        )
+    )
+
+    if not os.path.exists(output_path):
+        raise RuntimeError("Audio file was not created.")
+
+    if os.path.getsize(output_path) <= 0:
+        raise RuntimeError("Generated audio file is empty.")
+
+    return output_path
+
+
+# ------------------------------------------------------------
+# AUDIO FILE URL HELPER
+# ------------------------------------------------------------
+
+def audio_public_url(filename):
+
+    return "/audio/" + safe_filename(filename)
+
+
+# ------------------------------------------------------------
+# AUDIO DOWNLOAD ROUTE
+# ------------------------------------------------------------
+
+@app.route("/audio/<filename>", methods=["GET"])
+def serve_audio_file(filename):
+
+    filename = safe_filename(filename)
+    file_path = os.path.join(AUDIO_OUTPUT_DIR, filename)
+
+    if not os.path.isfile(file_path):
+        abort(404)
+
+    return send_file(
+        file_path,
+        mimetype="audio/mpeg",
+        as_attachment=False,
+        download_name=filename
     )
 
 
-# ============================================================
-# 8. AUDIO ZIP EXPORT
-# ============================================================
+# ------------------------------------------------------------
+# GENERATE AUDIO FOR ONE SCENE
+# ------------------------------------------------------------
 
-@app.route("/project/<project_id>/audio-zip", methods=["GET"])
-def audio_zip(project_id):
+@app.route(
+    "/api/project/<project_id>/scene/<int:scene_number>/audio",
+    methods=["POST"]
+)
+def generate_one_scene_audio(project_id, scene_number):
 
-    project, error_response = project_or_error(project_id)
+    try:
+        project = get_project(project_id)
 
-    if error_response:
-        return error_response
+        if not project:
+            return {
+                "success": False,
+                "error": "Project not found."
+            }, 404
 
-    zip_buffer = io.BytesIO()
+        scenes = project.get("scenes", [])
 
-    added = 0
+        if scene_number < 1 or scene_number > len(scenes):
+            return {
+                "success": False,
+                "error": "Scene number is invalid."
+            }, 400
 
-    with zipfile.ZipFile(
-        zip_buffer,
-        "w",
-        zipfile.ZIP_DEFLATED
-    ) as archive:
+        data = get_json()
+
+        scene = scenes[scene_number - 1]
+
+        voice_type = data.get("voice_type", "female")
+        language = project.get("language", "English")
+
+        voice = choose_voice(language, voice_type)
+
+        text = clean_text(
+            data.get("text")
+            or scene.get("voice_text")
+            or ""
+        )
+
+        if not text:
+            return {
+                "success": False,
+                "error": "Scene voice text is empty."
+            }, 400
+
+        filename = safe_filename(
+            f"{project_id}_scene_{scene_number:02d}.mp3"
+        )
+
+        output_path = os.path.join(
+            AUDIO_OUTPUT_DIR,
+            filename
+        )
+
+        create_scene_audio_file(
+            text=text,
+            voice=voice,
+            output_path=output_path
+        )
+
+        scene["voice_text"] = text
+        scene["audio_file"] = filename
+        scene["audio_url"] = audio_public_url(filename)
+        scene["voice_name"] = voice
+        scene["status"] = "audio_generated"
+
+        project["scenes"] = scenes
+        project["updated_at"] = current_timestamp()
+
+        audio_files = project.get("audio_files", [])
+
+        if filename not in audio_files:
+            audio_files.append(filename)
+
+        project["audio_files"] = audio_files
+
+        save_project(project)
+
+        return {
+            "success": True,
+            "message": "Scene audio generated.",
+            "scene_number": scene_number,
+            "voice": voice,
+            "audio_file": filename,
+            "audio_url": audio_public_url(filename)
+        }, 200
+
+    except Exception as error:
+        app.logger.exception("Single scene audio failed")
+
+        return {
+            "success": False,
+            "error": str(error)
+        }, 500
+
+
+# ------------------------------------------------------------
+# GENERATE AUDIO FOR ALL SCENES
+# ------------------------------------------------------------
+
+@app.route(
+    "/api/project/<project_id>/generate-audio",
+    methods=["POST"]
+)
+def generate_all_scene_audio(project_id):
+
+    try:
+        project = get_project(project_id)
+
+        if not project:
+            return {
+                "success": False,
+                "error": "Project not found."
+            }, 404
+
+        data = get_json()
+
+        voice_type = data.get("voice_type", "female")
+        language = project.get("language", "English")
+
+        voice = choose_voice(language, voice_type)
+
+        scenes = project.get("scenes", [])
+
+        if not scenes:
+            return {
+                "success": False,
+                "error": "No scenes found in this project."
+            }, 400
+
+        generated = []
+        failed = []
+
+        for index, scene in enumerate(scenes, start=1):
+
+            text = clean_text(scene.get("voice_text", ""))
+
+            if not text:
+                failed.append({
+                    "scene_number": index,
+                    "error": "Empty voice text."
+                })
+                continue
+
+            filename = safe_filename(
+                f"{project_id}_scene_{index:02d}.mp3"
+            )
+
+            output_path = os.path.join(
+                AUDIO_OUTPUT_DIR,
+                filename
+            )
+
+            try:
+                create_scene_audio_file(
+                    text=text,
+                    voice=voice,
+                    output_path=output_path
+                )
+
+                scene["audio_file"] = filename
+                scene["audio_url"] = audio_public_url(filename)
+                scene["voice_name"] = voice
+                scene["status"] = "audio_generated"
+
+                generated.append({
+                    "scene_number": index,
+                    "audio_file": filename,
+                    "audio_url": audio_public_url(filename)
+                })
+
+            except Exception as scene_error:
+                app.logger.exception(
+                    "Audio failed for scene %s",
+                    index
+                )
+
+                failed.append({
+                    "scene_number": index,
+                    "error": str(scene_error)
+                })
+
+        project["scenes"] = scenes
+        project["updated_at"] = current_timestamp()
+
+        audio_files = project.get("audio_files", [])
+
+        for item in generated:
+            if item["audio_file"] not in audio_files:
+                audio_files.append(item["audio_file"])
+
+        project["audio_files"] = audio_files
+
+        save_project(project)
+
+        return {
+            "success": len(generated) > 0,
+            "message": "Scene audio generation finished.",
+            "voice": voice,
+            "generated_count": len(generated),
+            "failed_count": len(failed),
+            "generated": generated,
+            "failed": failed
+        }, 200
+
+    except Exception as error:
+        app.logger.exception("All scene audio failed")
+
+        return {
+            "success": False,
+            "error": str(error)
+        }, 500
+
+
+# ------------------------------------------------------------
+# GENERATE FULL SCRIPT AUDIO
+# ------------------------------------------------------------
+
+@app.route(
+    "/api/project/<project_id>/full-audio",
+    methods=["POST"]
+)
+def generate_full_script_audio(project_id):
+
+    try:
+        project = get_project(project_id)
+
+        if not project:
+            return {
+                "success": False,
+                "error": "Project not found."
+            }, 404
+
+        data = get_json()
+
+        script = clean_text(
+            data.get("script")
+            or project.get("script", "")
+        )
+
+        if not script:
+            return {
+                "success": False,
+                "error": "Project script is empty."
+            }, 400
+
+        voice_type = data.get("voice_type", "female")
+
+        voice = choose_voice(
+            project.get("language", "English"),
+            voice_type
+        )
+
+        filename = safe_filename(
+            f"{project_id}_full_script.mp3"
+        )
+
+        output_path = os.path.join(
+            AUDIO_OUTPUT_DIR,
+            filename
+        )
+
+        create_scene_audio_file(
+            text=script,
+            voice=voice,
+            output_path=output_path
+        )
+
+        project["full_audio_file"] = filename
+        project["full_audio_url"] = audio_public_url(filename)
+        project["updated_at"] = current_timestamp()
+
+        save_project(project)
+
+        return {
+            "success": True,
+            "message": "Full script audio generated.",
+            "voice": voice,
+            "audio_file": filename,
+            "audio_url": audio_public_url(filename)
+        }, 200
+
+    except Exception as error:
+        app.logger.exception("Full script audio failed")
+
+        return {
+            "success": False,
+            "error": str(error)
+        }, 500
+
+
+# ------------------------------------------------------------
+# AUDIO ZIP EXPORT
+# ------------------------------------------------------------
+
+@app.route(
+    "/api/project/<project_id>/audio-zip",
+    methods=["GET"]
+)
+def export_project_audio_zip(project_id):
+
+    try:
+        project = get_project(project_id)
+
+        if not project:
+            return {
+                "success": False,
+                "error": "Project not found."
+            }, 404
+
+        scenes = project.get("scenes", [])
+
+        zip_filename = safe_filename(
+            f"{project_id}_audio.zip"
+        )
+
+        zip_path = os.path.join(
+            AUDIO_OUTPUT_DIR,
+            zip_filename
+        )
+
+        added_files = 0
+
+        with zipfile.ZipFile(
+            zip_path,
+            "w",
+            compression=zipfile.ZIP_DEFLATED
+        ) as archive:
+
+            for index, scene in enumerate(scenes, start=1):
+
+                filename = scene.get("audio_file", "")
+
+                if not filename:
+                    continue
+
+                filename = safe_filename(filename)
+
+                source_path = os.path.join(
+                    AUDIO_OUTPUT_DIR,
+                    filename
+                )
+
+                if not os.path.isfile(source_path):
+                    continue
+
+                archive.write(
+                    source_path,
+                    arcname=f"Scene_{index:02d}.mp3"
+                )
+
+                added_files += 1
+
+            full_audio = project.get("full_audio_file", "")
+
+            if full_audio:
+                full_audio = safe_filename(full_audio)
+
+                full_path = os.path.join(
+                    AUDIO_OUTPUT_DIR,
+                    full_audio
+                )
+
+                if os.path.isfile(full_path):
+                    archive.write(
+                        full_path,
+                        arcname="Full_Script_Audio.mp3"
+                    )
+                    added_files += 1
+
+        if added_files == 0:
+            return {
+                "success": False,
+                "error": "No generated audio files are available."
+            }, 404
+
+        return send_file(
+            zip_path,
+            mimetype="application/zip",
+            as_attachment=True,
+            download_name=zip_filename
+        )
+
+    except Exception as error:
+        app.logger.exception("Audio ZIP export failed")
+
+        return {
+            "success": False,
+            "error": str(error)
+        }, 500
+
+
+# ------------------------------------------------------------
+# AUDIO STATUS API
+# ------------------------------------------------------------
+
+@app.route(
+    "/api/project/<project_id>/audio-status",
+    methods=["GET"]
+)
+def project_audio_status(project_id):
+
+    try:
+        project = get_project(project_id)
+
+        if not project:
+            return {
+                "success": False,
+                "error": "Project not found."
+            }, 404
+
+        result = []
 
         for index, scene in enumerate(
             project.get("scenes", []),
             start=1
         ):
 
-            filename = scene.get("audio_file")
+            filename = scene.get("audio_file", "")
+            exists = False
+
+            if filename:
+                filename = safe_filename(filename)
+
+                exists = os.path.isfile(
+                    os.path.join(AUDIO_OUTPUT_DIR, filename)
+                )
+
+            result.append({
+                "scene_number": index,
+                "audio_file": filename,
+                "audio_exists": exists,
+                "audio_url": (
+                    audio_public_url(filename)
+                    if exists else ""
+                )
+            })
+
+        return {
+            "success": True,
+            "project_id": project_id,
+            "scenes": result
+        }, 200
+
+    except Exception as error:
+        app.logger.exception("Audio status failed")
+
+        return {
+            "success": False,
+            "error": str(error)
+        }, 500
+
+
+# ============================================================
+# END OF PART 3 OF 5
+# NEXT: PART 4
+# ============================================================
+
+# ============================================================
+# YOUTUBE AI STUDIO PRO - PART 4 OF 5
+# SEO, THUMBNAIL, IMAGE PROMPTS, SHORTS AND CONTENT CALENDAR
+# ============================================================
+
+
+# ------------------------------------------------------------
+# SEO GENERATOR
+# ------------------------------------------------------------
+
+def generate_seo_content(topic, channel_name="My YouTube Channel",
+                         language="English"):
+
+    topic = clean_text(topic)
+    channel_name = clean_text(channel_name)
+
+    if not topic:
+        raise ValueError("Topic is required for SEO.")
+
+    import re
+
+    words = re.findall(r"[A-Za-z0-9]+", topic.lower())
+
+    keywords = []
+    for word in words:
+        if len(word) > 2 and word not in keywords:
+            keywords.append(word)
+
+    if not keywords:
+        keywords = ["youtube", "video", "information"]
+
+    tags = list(keywords)
+
+    extra_tags = [
+        "explained",
+        "latest updates",
+        "future technology",
+        "educational video",
+        "informative video",
+        "youtube shorts",
+        "knowledge",
+        "trending topics"
+    ]
+
+    for tag in extra_tags:
+        if tag not in tags:
+            tags.append(tag)
+
+    tags = tags[:20]
+
+    if language.lower() in ("hindi", "हिंदी"):
+        title = f"{topic} | पूरी जानकारी हिंदी में"
+        description = (
+            f"इस वीडियो में हम {topic} के बारे में विस्तार से जानेंगे। "
+            f"वीडियो को अंत तक देखें और ऐसी ही जानकारी के लिए "
+            f"{channel_name} को सब्सक्राइब करें।"
+        )
+    else:
+        title = f"{topic} | Complete Guide and Explanation"
+        description = (
+            f"In this video, we explore {topic}. "
+            f"Watch until the end for useful information and insights. "
+            f"Subscribe to {channel_name} for more educational videos."
+        )
+
+    return {
+        "title": title[:100],
+        "description": description,
+        "tags": tags,
+        "hashtags": [
+            "#" + word.replace(" ", "")
+            for word in tags[:5]
+        ]
+    }
+
+
+@app.route("/api/project/<project_id>/seo", methods=["POST"])
+def project_seo_api(project_id):
+
+    try:
+        project = get_project(project_id)
+
+        if not project:
+            return {
+                "success": False,
+                "error": "Project not found."
+            }, 404
+
+        data = get_json()
+
+        topic = clean_text(
+            data.get("topic") or project.get("topic", "")
+        )
+
+        seo = generate_seo_content(
+            topic,
+            project.get("channel_name", ""),
+            project.get("language", "English")
+        )
+
+        project["seo"] = seo
+        project["updated_at"] = current_timestamp()
+
+        save_project(project)
+
+        return {
+            "success": True,
+            "seo": seo
+        }, 200
+
+    except Exception as error:
+        app.logger.exception("SEO generation failed")
+
+        return {
+            "success": False,
+            "error": str(error)
+        }, 500
+
+
+# ------------------------------------------------------------
+# THUMBNAIL IDEA GENERATOR
+# ------------------------------------------------------------
+
+def generate_thumbnail_ideas(topic, language="English"):
+
+    topic = clean_text(topic)
+
+    if not topic:
+        raise ValueError("Topic is required.")
+
+    if language.lower() in ("hindi", "हिंदी"):
+        headline = f"{topic} की पूरी सच्चाई"
+    else:
+        headline = f"The Truth About {topic}"
+
+    return {
+        "topic": topic,
+        "headline_idea": headline[:80],
+        "design_style": "Cinematic YouTube thumbnail",
+        "visual_direction": (
+            f"Create a clear, high-contrast visual about {topic}. "
+            "Use one main subject, strong lighting, clean composition, "
+            "and space for a short headline."
+        ),
+        "aspect_ratio": "16:9",
+        "image_generation_status": "prompt_only",
+        "note": "This creates a design idea, not an actual image."
+    }
+
+
+@app.route(
+    "/api/project/<project_id>/thumbnail",
+    methods=["POST"]
+)
+def project_thumbnail_api(project_id):
+
+    try:
+        project = get_project(project_id)
+
+        if not project:
+            return {
+                "success": False,
+                "error": "Project not found."
+            }, 404
+
+        data = get_json()
+
+        topic = clean_text(
+            data.get("topic") or project.get("topic", "")
+        )
+
+        thumbnail = generate_thumbnail_ideas(
+            topic,
+            project.get("language", "English")
+        )
+
+        project["thumbnail"] = thumbnail
+        project["updated_at"] = current_timestamp()
+
+        save_project(project)
+
+        return {
+            "success": True,
+            "thumbnail": thumbnail
+        }, 200
+
+    except Exception as error:
+        app.logger.exception("Thumbnail idea generation failed")
+
+        return {
+            "success": False,
+            "error": str(error)
+        }, 500
+
+
+# ------------------------------------------------------------
+# IMAGE PROMPT GENERATOR
+# ------------------------------------------------------------
+
+def generate_image_prompts(project):
+
+    topic = clean_text(project.get("topic", ""))
+
+    prompts = []
+
+    for scene in project.get("scenes", []):
+
+        prompt = clean_text(
+            scene.get("image_prompt", "")
+        )
+
+        prompts.append({
+            "scene_number": scene.get("scene_number"),
+            "scene_name": scene.get("scene_name"),
+            "prompt": prompt or (
+                f"Cinematic realistic visual about {topic}, "
+                "natural lighting, detailed environment, "
+                "no text, no watermark."
+            )
+        })
+
+    return {
+        "success": True,
+        "topic": topic,
+        "count": len(prompts),
+        "prompts": prompts,
+        "image_generation_status": "prompt_only"
+    }
+
+
+@app.route(
+    "/api/project/<project_id>/image-prompts",
+    methods=["GET"]
+)
+def project_image_prompts_api(project_id):
+
+    try:
+        project = get_project(project_id)
+
+        if not project:
+            return {
+                "success": False,
+                "error": "Project not found."
+            }, 404
+
+        return generate_image_prompts(project), 200
+
+    except Exception as error:
+        app.logger.exception("Image prompt generation failed")
+
+        return {
+            "success": False,
+            "error": str(error)
+        }, 500
+
+
+# ------------------------------------------------------------
+# SHORTS SCRIPT GENERATOR
+# ------------------------------------------------------------
+
+def generate_shorts_script(topic, language="English"):
+
+    topic = clean_text(topic)
+
+    if not topic:
+        raise ValueError("Topic is required.")
+
+    if language.lower() in ("hindi", "हिंदी"):
+        script = (
+            f"क्या आप जानते हैं {topic} के बारे में? "
+            f"यह विषय आज बहुत महत्वपूर्ण है। "
+            f"आइए इसे आसान शब्दों में समझते हैं। "
+            f"{topic} से जुड़ी यह जानकारी आपके लिए उपयोगी हो सकती है। "
+            f"ऐसी ही जानकारी के लिए चैनल को सब्सक्राइब करें।"
+        )
+    else:
+        script = (
+            f"Did you know about {topic}? "
+            f"This is an interesting topic worth understanding. "
+            f"Let's explore the key idea in simple words. "
+            f"Follow for more useful information and updates."
+        )
+
+    return {
+        "topic": topic,
+        "script": script,
+        "format": "YouTube Shorts",
+        "suggested_aspect_ratio": "9:16",
+        "duration_target_seconds": 30
+    }
+
+
+@app.route(
+    "/api/project/<project_id>/shorts",
+    methods=["POST"]
+)
+def project_shorts_api(project_id):
+
+    try:
+        project = get_project(project_id)
+
+        if not project:
+            return {
+                "success": False,
+                "error": "Project not found."
+            }, 404
+
+        shorts = generate_shorts_script(
+            project.get("topic", ""),
+            project.get("language", "English")
+        )
+
+        project["shorts"] = shorts
+        project["updated_at"] = current_timestamp()
+
+        save_project(project)
+
+        return {
+            "success": True,
+            "shorts": shorts
+        }, 200
+
+    except Exception as error:
+        app.logger.exception("Shorts generation failed")
+
+        return {
+            "success": False,
+            "error": str(error)
+        }, 500
+
+
+# ------------------------------------------------------------
+# SEVEN DAY CONTENT CALENDAR
+# ------------------------------------------------------------
+
+def generate_content_calendar(topic, language="English"):
+
+    topic = clean_text(topic)
+
+    if not topic:
+        raise ValueError("Topic is required.")
+
+    formats = [
+        "Introduction",
+        "Beginner Guide",
+        "Important Facts",
+        "Common Questions",
+        "Detailed Explanation",
+        "Short Video",
+        "Weekly Summary"
+    ]
+
+    calendar = []
+
+    for index, content_type in enumerate(formats, start=1):
+
+        if language.lower() in ("hindi", "हिंदी"):
+            title = f"{topic} - {content_type}"
+        else:
+            title = f"{topic}: {content_type}"
+
+        calendar.append({
+            "day": index,
+            "content_type": content_type,
+            "video_topic": title,
+            "format": "Shorts" if index == 6 else "Long Video",
+            "status": "planned"
+        })
+
+    return calendar
+
+
+@app.route(
+    "/api/project/<project_id>/calendar",
+    methods=["GET", "POST"]
+)
+def project_calendar_api(project_id):
+
+    try:
+        project = get_project(project_id)
+
+        if not project:
+            return {
+                "success": False,
+                "error": "Project not found."
+            }, 404
+
+        calendar = generate_content_calendar(
+            project.get("topic", ""),
+            project.get("language", "English")
+        )
+
+        project["calendar"] = calendar
+        project["updated_at"] = current_timestamp()
+
+        save_project(project)
+
+        return {
+            "success": True,
+            "calendar": calendar
+        }, 200
+
+    except Exception as error:
+        app.logger.exception("Calendar generation failed")
+
+        return {
+            "success": False,
+            "error": str(error)
+        }, 500
+
+
+# ------------------------------------------------------------
+# PROJECT NOTES
+# ------------------------------------------------------------
+
+@app.route(
+    "/api/project/<project_id>/notes",
+    methods=["GET", "POST"]
+)
+def project_notes_api(project_id):
+
+    try:
+        project = get_project(project_id)
+
+        if not project:
+            return {
+                "success": False,
+                "error": "Project not found."
+            }, 404
+
+        if request.method == "GET":
+            return {
+                "success": True,
+                "notes": project.get("notes", "")
+            }, 200
+
+        data = get_json()
+
+        notes = clean_text(data.get("notes", ""))
+
+        project["notes"] = notes
+        project["updated_at"] = current_timestamp()
+
+        save_project(project)
+
+        return {
+            "success": True,
+            "message": "Project notes saved.",
+            "notes": notes
+        }, 200
+
+    except Exception as error:
+        app.logger.exception("Project notes failed")
+
+        return {
+            "success": False,
+            "error": str(error)
+        }, 500
+
+
+# ------------------------------------------------------------
+# PROJECT BACKUP DOWNLOAD
+# ------------------------------------------------------------
+
+@app.route(
+    "/api/project/<project_id>/backup",
+    methods=["GET"]
+)
+def project_backup_api(project_id):
+
+    try:
+        project = get_project(project_id)
+
+        if not project:
+            return {
+                "success": False,
+                "error": "Project not found."
+            }, 404
+
+        backup_dir = os.path.join(
+            os.getcwd(),
+            "backups"
+        )
+
+        os.makedirs(backup_dir, exist_ok=True)
+
+        filename = safe_filename(
+            f"{project_id}_backup.json"
+        )
+
+        backup_path = os.path.join(
+            backup_dir,
+            filename
+        )
+
+        with open(
+            backup_path,
+            "w",
+            encoding="utf-8"
+        ) as backup_file:
+
+            json.dump(
+                project,
+                backup_file,
+                ensure_ascii=False,
+                indent=2
+            )
+
+        return send_file(
+            backup_path,
+            mimetype="application/json",
+            as_attachment=True,
+            download_name=filename
+        )
+
+    except Exception as error:
+        app.logger.exception("Project backup failed")
+
+        return {
+            "success": False,
+            "error": str(error)
+        }, 500
+
+
+# ============================================================
+# END OF PART 4 OF 5
+# NEXT: PART 5
+# ============================================================
+
+# ============================================================
+# YOUTUBE AI STUDIO PRO - PART 5 OF 5
+# FINAL EXPORT, PROJECT UPDATE, ERROR HANDLING AND STARTUP
+# ============================================================
+
+import shutil
+import subprocess
+import tempfile
+
+from flask import request
+
+
+# ------------------------------------------------------------
+# VIDEO STORAGE
+# ------------------------------------------------------------
+
+VIDEO_OUTPUT_DIR = os.path.join(
+    os.getcwd(),
+    "static",
+    "video"
+)
+
+os.makedirs(VIDEO_OUTPUT_DIR, exist_ok=True)
+
+
+# ------------------------------------------------------------
+# CHECK FFMPEG
+# ------------------------------------------------------------
+
+def get_ffmpeg_path():
+
+    return shutil.which("ffmpeg")
+
+
+def ffmpeg_available():
+
+    return get_ffmpeg_path() is not None
+
+
+# ------------------------------------------------------------
+# VIDEO EXPORT STATUS
+# ------------------------------------------------------------
+
+@app.route("/api/export/status", methods=["GET"])
+def export_status_api():
+
+    return {
+        "success": True,
+        "ffmpeg_available": ffmpeg_available(),
+        "video_export": (
+            "available"
+            if ffmpeg_available()
+            else "not_configured"
+        ),
+        "message": (
+            "FFmpeg is available."
+            if ffmpeg_available()
+            else "FFmpeg was not found on this server."
+        )
+    }, 200
+
+
+# ------------------------------------------------------------
+# FINAL VIDEO EXPORT
+# ------------------------------------------------------------
+
+@app.route(
+    "/api/project/<project_id>/export-video",
+    methods=["POST"]
+)
+def export_project_video(project_id):
+
+    try:
+        project = get_project(project_id)
+
+        if not project:
+            return {
+                "success": False,
+                "error": "Project not found."
+            }, 404
+
+        ffmpeg_path = get_ffmpeg_path()
+
+        if not ffmpeg_path:
+            return {
+                "success": False,
+                "error": (
+                    "FFmpeg is not installed on this server. "
+                    "Video export is currently unavailable."
+                ),
+                "video_export": "not_configured"
+            }, 503
+
+        scenes = project.get("scenes", [])
+
+        audio_paths = []
+
+        for scene in scenes:
+
+            filename = scene.get("audio_file", "")
 
             if not filename:
                 continue
 
-            path = AUDIO_DIR / safe_filename(filename)
+            filename = safe_filename(filename)
 
-            if path.exists() and path.is_file():
-
-                archive.write(
-                    path,
-                    arcname=f"Scene_{index:02d}.mp3"
-                )
-
-                added += 1
-
-    if added == 0:
-        return jsonify({
-            "success": False,
-            "error": "No generated audio files found."
-        }), 404
-
-    zip_buffer.seek(0)
-
-    return send_file(
-        zip_buffer,
-        mimetype="application/zip",
-        as_attachment=True,
-        download_name=f"{project_id}_audio.zip"
-    )
-
-
-# ============================================================
-# 9. THUMBNAIL PROMPT
-# ============================================================
-
-@app.route("/tools/thumbnail", methods=["POST"])
-def thumbnail_tool():
-
-    data = get_json()
-
-    topic = get_topic(data)
-
-    prompt = (
-        f"Create a professional YouTube thumbnail about {topic}. "
-        "High contrast, cinematic lighting, clear main subject, "
-        "professional composition, 16:9, no watermark."
-    )
-
-    return jsonify({
-        "success": True,
-        "topic": topic,
-        "prompt": prompt,
-        "image_provider": IMAGE_PROVIDER
-    })
-
-
-# ============================================================
-# 10. IMAGE PROMPT
-# ============================================================
-
-@app.route("/tools/image-prompt", methods=["POST"])
-def image_prompt_tool():
-
-    data = get_json()
-
-    topic = get_topic(data)
-
-    return jsonify({
-        "success": True,
-        "prompt": (
-            f"Photorealistic cinematic image of {topic}, "
-            "detailed environment, natural lighting, "
-            "professional camera composition, no text, "
-            "no watermark."
-        )
-    })
-
-
-# ============================================================
-# 11. SEO GENERATOR
-# ============================================================
-
-@app.route("/tools/seo", methods=["POST"])
-def seo_tool():
-
-    data = get_json()
-
-    topic = get_topic(data)
-
-    words = re.findall(
-        r"[\w]+",
-        topic.lower()
-    )
-
-    tags = list(dict.fromkeys(words))[:15]
-
-    return jsonify({
-        "success": True,
-        "title": topic,
-        "description": (
-            f"Discover {topic} in this video. "
-            "Watch, learn and subscribe for more content."
-        ),
-        "tags": tags,
-        "hashtags": [
-            "#" + tag for tag in tags[:5]
-        ]
-    })
-
-
-# ============================================================
-# 12. SHORTS PLANNER
-# ============================================================
-
-@app.route("/tools/shorts", methods=["POST"])
-def shorts_tool():
-
-    data = get_json()
-
-    topic = get_topic(data)
-
-    return jsonify({
-        "success": True,
-        "topic": topic,
-        "format": "9:16",
-        "duration": "30-60 seconds",
-        "script": (
-            f"Here is something interesting about {topic}. "
-            "Stay until the end to discover more."
-        ),
-        "caption": topic,
-        "hashtags": [
-            "#Shorts",
-            "#YouTubeShorts",
-            "#AI"
-        ]
-    })
-
-
-# ============================================================
-# END OF PART 2 OF 5
-    } catch (error) {
-
-        show("generatorResult", error.message);
-        setStatus("Project creation failed.");
-# PART 4 OF 5
-# MUSIC • CALENDAR • VILLAGE STORY • AGENTS
-# VIDEO UPLOAD • VIDEO MERGE • BACKUP • HEALTH
-# ============================================================
-
-from datetime import timedelta
-from flask import send_file, send_from_directory
-
-
-# ============================================================
-# 1. BACKGROUND MUSIC PLANNER
-# ============================================================
-
-@app.route("/tools/music", methods=["POST"])
-def music_tool():
-
-    data = request.get_json(silent=True) or {}
-
-    mood = clean_text(data.get("mood"), "Cinematic")
-
-    suggestions = {
-        "Cinematic": "Cinematic orchestral background music.",
-        "Emotional": "Soft emotional piano and ambient music.",
-        "Peaceful": "Calm nature-inspired instrumental music.",
-        "Energetic": "Upbeat instrumental background music.",
-        "Technology": "Modern electronic ambient background music."
-    }
-
-    description = suggestions.get(
-        mood,
-        "Instrumental background music matching the selected mood."
-    )
-
-    return jsonify({
-        "success": True,
-        "mood": mood,
-        "suggestion": description,
-        "music_provider": globals().get(
-            "MUSIC_PROVIDER", "not_configured"
-        ),
-        "message": (
-            "Music plan created. An actual music file is not "
-            "generated unless a music provider is configured."
-        )
-    })
-
-
-# ============================================================
-# 2. CONTENT CALENDAR
-# ============================================================
-
-@app.route("/tools/calendar", methods=["POST"])
-def calendar_tool():
-
-    data = request.get_json(silent=True) or {}
-
-    topic = clean_text(
-        data.get("topic"),
-        "AI and Future Technology"
-    )
-
-    try:
-        days = int(data.get("days", 7))
-    except (TypeError, ValueError):
-        days = 7
-
-    days = max(1, min(days, 30))
-
-    calendar = []
-
-    for day in range(days):
-
-        date_value = (
-            datetime.now() + timedelta(days=day)
-        ).strftime("%Y-%m-%d")
-
-        calendar.append({
-            "day": day + 1,
-            "date": date_value,
-            "topic": f"{topic} - Part {day + 1}",
-            "title": f"{topic}: Episode {day + 1}",
-            "format": (
-                "Short" if day % 2 == 0
-                else "Long Video"
+            audio_path = os.path.join(
+                AUDIO_OUTPUT_DIR,
+                filename
             )
-        })
 
-    return jsonify({
-        "success": True,
-        "topic": topic,
-        "days": days,
-        "calendar": calendar,
-        "message": "Content calendar created."
-    })
+            if os.path.isfile(audio_path):
+                audio_paths.append(audio_path)
 
-
-# ============================================================
-# 3. VILLAGE STORY MODE
-# ============================================================
-
-def village_story(topic, language="Hindi"):
-
-    topic = clean_text(
-        topic,
-        "Beautiful Indian Village"
-    )
-
-    language = clean_text(language, "Hindi")
-
-    if language.lower() == "english":
-
-        story_parts = [
-            "A beautiful village morning",
-            "Farmers working in green fields",
-            "Village streets and traditional homes",
-            "Family life and village traditions",
-            "A peaceful village evening",
-            "Beautiful memories of village life"
-        ]
-
-        scenes = []
-
-        for index, part in enumerate(story_parts, start=1):
-
-            scenes.append({
-                "scene_number": index,
-                "title": part,
-                "text": (
-                    f"{topic}. {part}. "
-                    "This is a beautiful story of village life."
-                ),
-                "image_prompt": (
-                    f"Realistic Indian village scene, {part}, "
-                    "cinematic photography, 16:9, no text."
+        if not audio_paths:
+            return {
+                "success": False,
+                "error": (
+                    "No generated scene audio found. "
+                    "Generate scene audio before exporting."
                 )
-            })
+            }, 400
 
-    else:
-
-        story_parts = [
-            "सुबह का सुंदर गाँव",
-            "खेतों में मेहनत करते किसान",
-            "गाँव की गलियाँ और घर",
-            "परिवार और गाँव की परंपराएँ",
-            "शाम का शांत वातावरण",
-            "गाँव की खूबसूरत यादें"
-        ]
-
-        scenes = []
-
-        for index, part in enumerate(story_parts, start=1):
-
-            scenes.append({
-                "scene_number": index,
-                "title": part,
-                "text": (
-                    f"{topic}। {part}। "
-                    "यह हमारे गाँव की सुंदर कहानी है।"
-                ),
-                "image_prompt": (
-                    f"Realistic Indian village scene, {part}, "
-                    "cinematic photography, 16:9, no text."
-                )
-            })
-
-    return {
-        "title": topic,
-        "language": language,
-        "scenes": scenes
-    }
-
-
-@app.route("/tools/village", methods=["POST"])
-def village_tool():
-
-    data = request.get_json(silent=True) or {}
-
-    topic = clean_text(
-        data.get("topic"),
-        "Beautiful Indian Village"
-    )
-
-    language = clean_text(
-        data.get("language"),
-        "Hindi"
-    )
-
-    return jsonify({
-        "success": True,
-        "story": village_story(topic, language)
-    })
-
-
-# ============================================================
-# 4. CREATOR ASSISTANT
-# ============================================================
-
-@app.route("/tools/assistant", methods=["POST"])
-def creator_assistant():
-
-    data = request.get_json(silent=True) or {}
-
-    question = clean_text(
-        data.get("question") or data.get("message")
-    )
-
-    if not question:
-        return jsonify({
-            "success": False,
-            "error": "Question is required."
-        }), 400
-
-    result = agent_reply("Master Agent", question)
-
-    return jsonify(result)
-
-
-# ============================================================
-# 5. AGENT CHAT
-# ============================================================
-
-@app.route("/agents/chat", methods=["POST"])
-def agents_chat():
-
-    data = request.get_json(silent=True) or {}
-
-    agent_name = clean_text(
-        data.get("agent"),
-        "master"
-    )
-
-    message = clean_text(
-        data.get("message") or data.get("question")
-    )
-
-    if not message:
-        return jsonify({
-            "success": False,
-            "error": "Message is required."
-        }), 400
-
-    result = agent_reply(agent_name, message)
-
-    save_agent_task(
-        "",
-        result.get("agent", agent_name),
-        message,
-        result.get("reply", "")
-    )
-
-    return jsonify(result)
-
-
-# ============================================================
-# 6. AGENT LIST
-# ============================================================
-
-@app.route("/agents", methods=["GET"])
-def agents_list():
-
-    return jsonify({
-        "success": True,
-        "agents": AGENTS
-    })
-
-
-# ============================================================
-# 7. VIDEO UPLOAD
-# ============================================================
-
-@app.route("/upload-videos", methods=["POST"])
-def upload_videos():
-
-    project_id = clean_text(
-        request.form.get("project_id")
-    )
-
-    if not project_id:
-        return jsonify({
-            "success": False,
-            "error": "Project ID is required."
-        }), 400
-
-    project, error_response = project_or_error(project_id)
-
-    if error_response:
-        return error_response
-
-    uploaded_files = request.files.getlist("videos")
-
-    if not uploaded_files:
-        return jsonify({
-            "success": False,
-            "error": "No video files selected."
-        }), 400
-
-    allowed_extensions = (
-        ".mp4",
-        ".mov",
-        ".webm",
-        ".mkv"
-    )
-
-    saved_files = []
-
-    for uploaded_file in uploaded_files:
-
-        if not uploaded_file or not uploaded_file.filename:
-            continue
-
-        original_name = safe_filename(
-            uploaded_file.filename
+        output_filename = safe_filename(
+            f"{project_id}_final.mp4"
         )
 
-        if not original_name.lower().endswith(
-            allowed_extensions
-        ):
-            continue
-
-        unique_name = (
-            safe_filename(project_id)
-            + "_"
-            + uuid.uuid4().hex[:12]
-            + "_"
-            + original_name
+        output_path = os.path.join(
+            VIDEO_OUTPUT_DIR,
+            output_filename
         )
-
-        destination = VIDEO_DIR / unique_name
-
-        uploaded_file.save(destination)
-
-        saved_files.append(unique_name)
-
-    if not saved_files:
-        return jsonify({
-            "success": False,
-            "error": "No valid video files uploaded."
-        }), 400
-
-    existing_clips = project.get("video_clips", [])
-
-    if not isinstance(existing_clips, list):
-        existing_clips = []
-
-    project["video_clips"] = existing_clips + saved_files
-
-    save_project(project_id, project)
-
-    return jsonify({
-        "success": True,
-        "message": "Videos uploaded successfully.",
-        "files": saved_files,
-        "total_clips": len(project["video_clips"])
-    })
-
-
-# ============================================================
-# 8. VIDEO FILE SERVING
-# ============================================================
-
-@app.route("/video/<path:filename>", methods=["GET"])
-def serve_video(filename):
-
-    filename = safe_filename(filename)
-
-    path = VIDEO_DIR / filename
-
-    if not path.exists() or not path.is_file():
-        return jsonify({
-            "success": False,
-            "error": "Video file not found."
-        }), 404
-
-    return send_from_directory(
-        str(VIDEO_DIR),
-        filename
-    )
-
-
-# ============================================================
-# 9. VIDEO MERGE
-# ============================================================
-
-@app.route("/merge/<project_id>", methods=["POST"])
-def merge_video(project_id):
-
-    project, error_response = project_or_error(project_id)
-
-    if error_response:
-        return error_response
-
-    clips = project.get("video_clips", [])
-
-    if not isinstance(clips, list) or not clips:
-        return jsonify({
-            "success": False,
-            "error": "No video clips uploaded."
-        }), 400
-
-    ffmpeg = shutil.which("ffmpeg")
-
-    if not ffmpeg:
-        return jsonify({
-            "success": False,
-            "error": "FFmpeg is not installed on this server."
-        }), 503
-
-    valid_paths = []
-
-    for filename in clips:
-
-        safe_name = safe_filename(filename)
-
-        path = VIDEO_DIR / safe_name
-
-        if path.exists() and path.is_file():
-            valid_paths.append(path.resolve())
-
-    if not valid_paths:
-        return jsonify({
-            "success": False,
-            "error": "No valid video files found."
-        }), 404
-
-    safe_project_id = safe_filename(project_id)
-
-    list_file = OUTPUT_DIR / (
-        safe_project_id + "_concat.txt"
-    )
-
-    output_file = OUTPUT_DIR / (
-        safe_project_id + "_final.mp4"
-    )
-
-    try:
-
-        with open(
-            list_file,
-            "w",
-            encoding="utf-8"
-        ) as file:
-
-            for path in valid_paths:
-
-                safe_path = str(path).replace(
-                    "'",
-                    "'\\''"
-                )
-
-                file.write(
-                    f"file '{safe_path}'\n"
-                )
 
         command = [
-            ffmpeg,
+            ffmpeg_path,
             "-y",
-            "-f",
-            "concat",
-            "-safe",
-            "0",
-            "-i",
-            str(list_file),
-            "-c",
-            "copy",
-            str(output_file)
+            "-f", "lavfi",
+            "-i", "color=c=black:s=1280x720:r=25",
+            "-i", audio_paths[0],
+            "-c:v", "libx264",
+            "-tune", "stillimage",
+            "-c:a", "aac",
+            "-b:a", "128k",
+            "-shortest",
+            "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart",
+            output_path
         ]
 
         result = subprocess.run(
@@ -1687,436 +2419,307 @@ def merge_video(project_id):
         )
 
         if result.returncode != 0:
-
-            logger.error(
+            app.logger.error(
+                "FFmpeg export error: %s",
                 result.stderr[-3000:]
             )
 
-            return jsonify({
+            return {
                 "success": False,
-                "error": (
-                    "FFmpeg could not merge these clips. "
-                    "The clips may have incompatible formats."
-                )
-            }), 500
+                "error": "FFmpeg could not create the video."
+            }, 500
 
-        project["final_video"] = output_file.name
-        project["status"] = "Video merged"
+        if not os.path.isfile(output_path):
+            return {
+                "success": False,
+                "error": "Video output file was not created."
+            }, 500
 
-        save_project(project_id, project)
+        if os.path.getsize(output_path) <= 0:
+            return {
+                "success": False,
+                "error": "Video output file is empty."
+            }, 500
 
-        return jsonify({
+        project["video_file"] = output_filename
+        project["video_url"] = (
+            "/video/" + output_filename
+        )
+        project["status"] = "video_exported"
+        project["updated_at"] = current_timestamp()
+
+        save_project(project)
+
+        return {
             "success": True,
-            "message": "Video merge completed.",
-            "final_video": output_file.name,
-            "download_url": (
-                f"/download/{output_file.name}"
+            "message": "Basic video export completed.",
+            "video_file": output_filename,
+            "video_url": project["video_url"],
+            "note": (
+                "This basic export uses a black background and "
+                "the first available scene audio. It does not "
+                "combine scene images or all scene audio."
             )
-        })
+        }, 200
 
     except subprocess.TimeoutExpired:
-
-        return jsonify({
+        return {
             "success": False,
-            "error": "Video merge timed out."
-        }), 504
+            "error": "Video export timed out."
+        }, 504
 
-    except Exception:
+    except Exception as error:
+        app.logger.exception("Final video export failed")
 
-        logger.exception("Video merge failed")
-
-        return jsonify({
+        return {
             "success": False,
-            "error": "Unexpected video merge error."
-        }), 500
+            "error": str(error)
+        }, 500
 
 
-# ============================================================
-# 10. FINAL VIDEO DOWNLOAD
-# ============================================================
+# ------------------------------------------------------------
+# VIDEO DOWNLOAD ROUTE
+# ------------------------------------------------------------
 
-@app.route("/download/<path:filename>", methods=["GET"])
-def download_final_video(filename):
+@app.route("/video/<filename>", methods=["GET"])
+def download_video_file(filename):
 
     filename = safe_filename(filename)
 
-    path = OUTPUT_DIR / filename
+    file_path = os.path.join(
+        VIDEO_OUTPUT_DIR,
+        filename
+    )
 
-    if not path.exists() or not path.is_file():
-        return jsonify({
-            "success": False,
-            "error": "File not found."
-        }), 404
+    if not os.path.isfile(file_path):
+        abort(404)
 
     return send_file(
-        path,
+        file_path,
+        mimetype="video/mp4",
         as_attachment=True,
         download_name=filename
     )
 
 
-# ============================================================
-# 11. PROJECT BACKUP EXPORT
-# ============================================================
+# ------------------------------------------------------------
+# UPDATE PROJECT SCRIPT
+# ------------------------------------------------------------
 
-@app.route("/project/<project_id>/backup", methods=["GET"])
-def project_backup(project_id):
+@app.route(
+    "/api/project/<project_id>/update-script",
+    methods=["POST"]
+)
+def update_project_script(project_id):
 
-    project, error_response = project_or_error(project_id)
+    try:
+        project = get_project(project_id)
 
-    if error_response:
-        return error_response
+        if not project:
+            return {
+                "success": False,
+                "error": "Project not found."
+            }, 404
 
-    buffer = io.BytesIO()
+        data = get_json()
 
-    with zipfile.ZipFile(
-        buffer,
-        "w",
-        zipfile.ZIP_DEFLATED
-    ) as archive:
+        script = clean_text(data.get("script", ""))
 
-        archive.writestr(
-            "project.json",
-            json.dumps(
+        if not script:
+            return {
+                "success": False,
+                "error": "Script cannot be empty."
+            }, 400
+
+        project["script"] = script
+        project["scenes"] = create_scene_plan(
+            script,
+            project.get("topic", ""),
+            project.get("language", "English"),
+            project.get("scene_count", 10)
+        )
+
+        project["updated_at"] = current_timestamp()
+
+        save_project(project)
+
+        return {
+            "success": True,
+            "message": "Project script updated.",
+            "project": project
+        }, 200
+
+    except Exception as error:
+        app.logger.exception("Script update failed")
+
+        return {
+            "success": False,
+            "error": str(error)
+        }, 500
+
+
+# ------------------------------------------------------------
+# UPDATE ONE SCENE
+# ------------------------------------------------------------
+
+@app.route(
+    "/api/project/<project_id>/scene/<int:scene_number>",
+    methods=["POST"]
+)
+def update_project_scene(project_id, scene_number):
+
+    try:
+        project = get_project(project_id)
+
+        if not project:
+            return {
+                "success": False,
+                "error": "Project not found."
+            }, 404
+
+        scenes = project.get("scenes", [])
+
+        if scene_number < 1 or scene_number > len(scenes):
+            return {
+                "success": False,
+                "error": "Scene number is invalid."
+            }, 400
+
+        data = get_json()
+
+        scene = scenes[scene_number - 1]
+
+        if "voice_text" in data:
+            scene["voice_text"] = clean_text(
+                data.get("voice_text", "")
+            )
+
+        if "image_prompt" in data:
+            scene["image_prompt"] = clean_text(
+                data.get("image_prompt", "")
+            )
+
+        project["scenes"] = scenes
+        project["updated_at"] = current_timestamp()
+
+        save_project(project)
+
+        return {
+            "success": True,
+            "message": "Scene updated.",
+            "scene": scene
+        }, 200
+
+    except Exception as error:
+        app.logger.exception("Scene update failed")
+
+        return {
+            "success": False,
+            "error": str(error)
+        }, 500
+
+
+# ------------------------------------------------------------
+# DOWNLOAD PROJECT JSON
+# ------------------------------------------------------------
+
+@app.route(
+    "/api/project/<project_id>/download",
+    methods=["GET"]
+)
+def download_project_json(project_id):
+
+    try:
+        project = get_project(project_id)
+
+        if not project:
+            return {
+                "success": False,
+                "error": "Project not found."
+            }, 404
+
+        export_dir = os.path.join(
+            os.getcwd(),
+            "backups"
+        )
+
+        os.makedirs(export_dir, exist_ok=True)
+
+        filename = safe_filename(
+            f"{project_id}_project.json"
+        )
+
+        export_path = os.path.join(
+            export_dir,
+            filename
+        )
+
+        with open(
+            export_path,
+            "w",
+            encoding="utf-8"
+        ) as output_file:
+
+            json.dump(
                 project,
+                output_file,
                 ensure_ascii=False,
                 indent=2
             )
+
+        return send_file(
+            export_path,
+            mimetype="application/json",
+            as_attachment=True,
+            download_name=filename
         )
 
-        safe_project_id = safe_filename(project_id)
+    except Exception as error:
+        app.logger.exception("Project download failed")
 
-        for folder in (
-            AUDIO_DIR,
-            VIDEO_DIR,
-            IMAGE_DIR
-        ):
-
-            if not folder.exists():
-                continue
-
-            for path in folder.iterdir():
-
-                if (
-                    path.is_file()
-                    and safe_project_id in path.name
-                ):
-
-                    archive.write(
-                        path,
-                        arcname=(
-                            f"{folder.name}/{path.name}"
-                        )
-                    )
-
-    buffer.seek(0)
-
-    return send_file(
-        buffer,
-        mimetype="application/zip",
-        as_attachment=True,
-        download_name=(
-            safe_filename(project_id) + "_backup.zip"
-        )
-    )
+        return {
+            "success": False,
+            "error": str(error)
+        }, 500
 
 
-# ============================================================
-# 12. PRIVACY NOTES API
-# ============================================================
-
-@app.route("/privacy/notes", methods=["GET"])
-def privacy_notes_api():
-
-    return jsonify({
-        "success": True,
-        "notes": get_privacy_notes()
-    })
-
-
-@app.route("/privacy/notes", methods=["POST"])
-def privacy_notes_add():
-
-    data = request.get_json(silent=True) or {}
-
-    result = privacy_secretary(
-        data.get("category", "general"),
-        data.get("message", "")
-    )
-
-    return jsonify(result)
-
-
-# ============================================================
-# 13. HEALTH API
-# ============================================================
-
-@app.route("/health", methods=["GET"])
-def health():
-
-    return jsonify({
-        "success": True,
-        "status": "healthy",
-        "app": globals().get(
-            "APP_NAME",
-            "YouTube AI Studio PRO"
-        ),
-        "version": globals().get(
-            "APP_VERSION",
-            "1.0"
-        ),
-        "database": "connected",
-        "text_provider": globals().get(
-            "TEXT_PROVIDER",
-            "template"
-        ),
-        "image_provider": globals().get(
-            "IMAGE_PROVIDER",
-            "not_configured"
-        ),
-        "music_provider": globals().get(
-            "MUSIC_PROVIDER",
-            "not_configured"
-        ),
-        "video_provider": globals().get(
-            "VIDEO_PROVIDER",
-            "not_configured"
-        ),
-        "timestamp": datetime.now().isoformat()
-    })
-
-
-# ============================================================
-# 14. API STATUS
-# ============================================================
-
-@app.route("/api/status", methods=["GET"])
-def api_status():
-
-    return jsonify({
-        "success": True,
-        "app": globals().get(
-            "APP_NAME",
-            "YouTube AI Studio PRO"
-        ),
-        "version": globals().get(
-            "APP_VERSION",
-            "1.0"
-        ),
-        "agents": len(AGENTS),
-        "projects": len(get_all_projects()),
-        "voice_options": list(VOICE_OPTIONS.keys()),
-        "features": [
-            "Project Generator",
-            "Scene Planner",
-            "Voice Studio",
-            "Audio ZIP",
-            "Thumbnail",
-            "Image Prompt",
-            "SEO",
-            "Shorts",
-            "Music Planner",
-            "Calendar",
-            "Village Story",
-            "Creator Assistant",
-            "Agent Chat",
-            "Video Upload",
-            "Video Merge",
-            "Project Backup",
-            "Privacy Secretary",
-            "System Health"
-        ]
-    })
-
-
-# ============================================================
-# END OF PART 4
-# PART 5 WILL COMPLETE THE APP
-# ============================================================
-
-# ============================================================
-# YOUTUBE AI STUDIO PRO - MASTER EDITION
-# PART 5 OF 5
-# FINAL CONFIGURATION • ERROR HANDLING • APP STARTUP
-# ============================================================
-
-import os
-import logging
-from datetime import datetime
-
-
-# ============================================================
-# 1. APP INFORMATION
-# ============================================================
-
-APP_NAME = "YouTube AI Studio PRO"
-APP_VERSION = "5.0"
-
-app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024
-
-app.config["JSON_AS_ASCII"] = False
-
-app.secret_key = os.environ.get(
-    "SECRET_KEY",
-    secrets.token_hex(32)
-)
-
-
-# ============================================================
-# 2. LOGGING CONFIGURATION
-# ============================================================
-
-if "logger" not in globals():
-
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(message)s"
-    )
-
-    logger = logging.getLogger(APP_NAME)
-
-
-# ============================================================
-# 3. PRIVACY NOTES FALLBACK
-# ============================================================
-
-if "get_privacy_notes" not in globals():
-
-    def get_privacy_notes():
-
-        try:
-
-            connection = sqlite3.connect(DB_PATH)
-            connection.row_factory = sqlite3.Row
-
-            rows = connection.execute(
-                "SELECT * FROM privacy_notes ORDER BY rowid DESC"
-            ).fetchall()
-
-            connection.close()
-
-            return [
-                dict(row)
-                for row in rows
-            ]
-
-        except Exception:
-
-            logger.exception(
-                "Could not load privacy notes"
-            )
-
-            return []
-
-
-# ============================================================
-# 4. GLOBAL ERROR HANDLERS
-# ============================================================
+# ------------------------------------------------------------
+# GLOBAL ERROR HANDLERS
+# ------------------------------------------------------------
 
 @app.errorhandler(404)
 def page_not_found(error):
 
-    if request.path.startswith("/api/") or request.is_json:
-
-        return jsonify({
+    if request.path.startswith("/api/"):
+        return {
             "success": False,
-            "error": "Requested resource was not found."
-        }), 404
+            "error": "API endpoint or resource not found."
+        }, 404
 
-    return (
-        "Page not found.",
-        404
-    )
-
-
-@app.errorhandler(413)
-def upload_too_large(error):
-
-    return jsonify({
-        "success": False,
-        "error": "Upload is too large. Maximum upload size is 500 MB."
-    }), 413
+    return "Page not found.", 404
 
 
 @app.errorhandler(500)
 def internal_server_error(error):
 
-    logger.exception(
-        "Internal server error"
-    )
+    app.logger.exception("Internal server error")
 
-    return jsonify({
-        "success": False,
-        "error": "Internal server error. Please try again."
-    }), 500
+    if request.path.startswith("/api/"):
+        return {
+            "success": False,
+            "error": "Internal server error."
+        }, 500
 
-
-# ============================================================
-# 5. FINAL FOLDER CHECK
-# ============================================================
-
-for folder in (
-    DATA_DIR,
-    AUDIO_DIR,
-    VIDEO_DIR,
-    IMAGE_DIR,
-    OUTPUT_DIR,
-    BACKUP_DIR,
-    UPLOAD_DIR
-):
-
-    Path(folder).mkdir(
-        parents=True,
-        exist_ok=True
-    )
+    return "Internal server error.", 500
 
 
-# ============================================================
-# 6. FINAL DATABASE INITIALIZATION
-# FIXED: init_database() IS THE PART 1 FUNCTION NAME
-# ============================================================
-
-try:
-
-    init_database()
-
-    logger.info(
-        "Database initialization completed."
-    )
-
-except Exception:
-
-    logger.exception(
-        "Database initialization failed."
-    )
-
-    raise
-
-
-# ============================================================
-# 7. FINAL APPLICATION INFORMATION
-# ============================================================
-
-logger.info(
-    "%s version %s is ready.",
-    APP_NAME,
-    APP_VERSION
-)
-
-logger.info(
-    "Application folders initialized."
-)
-
-
-# ============================================================
-# 8. LOCAL DEVELOPMENT STARTUP
-# ============================================================
+# ------------------------------------------------------------
+# APPLICATION STARTUP
+# ------------------------------------------------------------
 
 if __name__ == "__main__":
 
-    port = int(
-        os.environ.get("PORT", 5000)
-    )
+    port = int(os.environ.get("PORT", 5000))
 
     app.run(
         host="0.0.0.0",
