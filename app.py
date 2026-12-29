@@ -7218,12 +7218,10 @@ def get_complete_system_status():
         "video_editor": True,
         "backup_system": True,
         "ffmpeg_available": ffmpeg_status.get("ffmpeg_available", False),
-        "text_provider": TEXT_PROVIDER,
-        "image_provider": IMAGE_PROVIDER,
-        "video_provider": VIDEO_PROVIDER,
-        "music_provider": MUSIC_PROVIDER,
-        "automatic_publishing": False,
-        "manual_upload_required": True
+        "text_provider": os.environ.get("TEXT_PROVIDER", "template"),
+"image_provider": os.environ.get("IMAGE_PROVIDER", "not_configured"),
+"video_provider": os.environ.get("VIDEO_PROVIDER", "not_configured"),
+"music_provider": os.environ.get("MUSIC_PROVIDER", "not_configured"),
     }
 
 
