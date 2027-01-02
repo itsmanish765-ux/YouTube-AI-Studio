@@ -6454,7 +6454,7 @@ def ensure_database_columns():
             "status": "TEXT DEFAULT 'planned'",
             "metadata_json": "TEXT DEFAULT '{}'",
             "created_at": "TEXT DEFAULT ''",
-            "updated_at": "TEXT DEFAULT '',
+            "updated_at": "TEXT DEFAULT ''",
         },
         "media_files": {
             "project_id": "TEXT DEFAULT ''",
